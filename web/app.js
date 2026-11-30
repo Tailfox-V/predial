@@ -1084,7 +1084,14 @@
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 });
   });
 
-  try { if (!movil() && localStorage.getItem("predial-panel") === "oculto") plegarPanel(true); } catch {}
+  // En la portada (sin lugar en el enlace) el panel se muestra siempre, aunque se haya ocultado antes
+  try { if (!movil() && location.hash.length > 1 && localStorage.getItem("predial-panel") === "oculto") plegarPanel(true); } catch {}
+
+  // Atajos de la portada: comunas de ejemplo
+  $("#atajos").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cod]"); if (!b) return;
+    const c = estado.porCod.get(+b.dataset.cod); if (c) elegirComuna(c);
+  });
   encuadreInicial(false);
 
   // ── Arranque ────────────────────────────────────────────

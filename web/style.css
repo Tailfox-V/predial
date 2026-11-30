@@ -6,7 +6,7 @@
   --linea-fuerte: rgba(232, 230, 223, 0.28);
   --papel: #e8e6df;
   --papel-2: #a9aaa3;
-  --papel-3: #6d706a;
+  --papel-3: #8a8d86;
   --fosforo: #c8ff3c;
   --fosforo-suave: rgba(200, 255, 60, 0.14);
   --senal: #ff5b1f;
@@ -32,6 +32,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--fosforo); outline-offset: 2px; }
+.busqueda input:focus-visible, .buscador input:focus-visible, .rol input:focus-visible { outline: none; }
 ::selection { background: var(--fosforo); color: var(--tinta); }
 
 /* ── Mapa ─────────────────────────────────────────────── */
@@ -191,7 +193,21 @@ body.lugar-compacto .lugar { display: none; }
   margin: 4px 0 12px; font: 400 clamp(40px, 4.4vw, 54px)/.95 var(--serif); letter-spacing: -.01em;
 }
 .intro h1 em { color: var(--fosforo); }
-.intro p { margin: 0; color: var(--papel-2); max-width: 34ch; }
+.intro p { margin: 0; color: var(--papel-2); max-width: 36ch; }
+.datos-intro { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 0; padding: 0; list-style: none; }
+.datos-intro li {
+  padding: 5px 9px; border: 1px solid var(--linea-fuerte);
+  font: 11.5px var(--mono); color: var(--papel-2);
+}
+.datos-intro b { color: var(--fosforo); font-weight: 600; }
+.atajos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; }
+.atajos span { font: 500 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--papel-3); margin-right: 2px; }
+.atajos button {
+  min-height: 32px; padding: 5px 11px; background: transparent; cursor: pointer;
+  border: 1px dashed var(--linea-fuerte); font: 500 12.5px var(--mono); color: var(--papel);
+  transition: border-color .15s, background .15s, color .15s;
+}
+.atajos button:hover { border-style: solid; border-color: var(--fosforo); color: var(--fosforo); background: var(--fosforo-suave); }
 body:not(.inicio) .intro { display: none; }
 
 .rotulo {
@@ -208,7 +224,7 @@ body:not(.inicio) .intro { display: none; }
   font: 600 13px var(--mono); transition: border-color .15s, background .15s, color .15s;
 }
 .regiones button small {
-  display: block; font: 400 10px var(--sans); color: var(--papel-3);
+  display: block; font: 400 11px var(--sans); color: var(--papel-3);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .regiones button:hover { border-color: var(--papel-2); }
@@ -461,6 +477,8 @@ body.con-ficha:not(.ficha-min):not(.panel-oculto) .lectura span:nth-child(-n+2) 
   .ficha-pill { top: auto; bottom: calc(198px + env(safe-area-inset-bottom)); right: 16px; }
   .lugar-resumen { padding: 9px 10px; }
   .intro h1 { font-size: 38px; }
+  .datos-intro { display: none; }
+  .atajos { margin-top: 12px; }
   .regiones { grid-template-columns: repeat(4, 1fr); }
   .pie { display: none; }
   .ficha { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-height: 78vh; border-left: 0; border-right: 0; border-bottom: 0; z-index: 1100; }
