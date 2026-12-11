@@ -1,6 +1,6 @@
 // Intermediario mínimo entre la web y el visor de mapas del SII.
 // El SII no envía cabeceras CORS, así que el navegador no puede leer su API directamente.
-// Solo expone tres consultas de lectura (predio por punto, por rol y por dirección) con validación estricta;
+// Expone consultas de lectura y una imagen local de deslindes con validación estricta;
 // no es un proxy abierto. En /mcp expone las mismas consultas como servidor MCP para asistentes de IA (con clave).
 import { manejarMcp } from "./mcp.js";
 
@@ -137,6 +137,34 @@ async function prediosPorDireccion(p) {
   return { resultados, total: d.length, vacio: !d.length };
 }
 
+async function imagenDeslindes(p, h) {
+  const lat = real(p.get("lat"), -56.5, -17);
+  const lon = real(p.get("lon"), -110, -66);
+  const layer = p.get("layer") || "";
+  const radios = [0.001, 0.004, 0.016, 0.064, 0.256];
+  const nivel = entero(p.get("nivel") ?? "-1", 0, radios.length - 1);
+  if (lat === null || lon === null || nivel === null || !LAYER_RE.test(layer)) {
+    return json({ error: "parámetros inválidos" }, 400, h);
+  }
+  const dy = radios[nivel], dx = dy / Math.cos(lat * Math.PI / 180);
+  const bbox = [lon - dx, lat - dy, lon + dx, lat + dy];
+  const q = new URLSearchParams({ service: "WMS", request: "GetMap", version: "1.1.1",
+    layers: layer, styles: "polygon", srs: "EPSG:4326", bbox: bbox.join(","),
+    width: "768", height: "768", format: "image/png", transparent: "true" });
+  try {
+    const r = await fetch("https://www4.sii.cl/mapasui/services/ui/wmsProxyService/call?" + q, {
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!r.ok) throw new Error("wms");
+    const bytes = await r.arrayBuffer();
+    const firma = new Uint8Array(bytes, 0, Math.min(8, bytes.byteLength));
+    if (firma.join(",") !== "137,80,78,71,13,10,26,10") throw new Error("png");
+    return new Response(bytes, { headers: { ...h, "Content-Type": "image/png", "Cache-Control": "public, max-age=3600" } });
+  } catch {
+    return json({ error: "No se pudo cargar la imagen del SII" }, 502, h);
+  }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -149,6 +177,7 @@ export default {
 
     const ruta = url.pathname.replace(/\/+$/, "");
     if (ruta === "" || ruta === "/salud") return json({ ok: true }, 200, h);
+    if (ruta === "/deslindes") return imagenDeslindes(url.searchParams, h);
     const fn = { "/predio": predioPorPunto, "/rol": predioPorRol, "/direccion": prediosPorDireccion }[ruta];
     if (!fn) return json({ error: "ruta desconocida" }, 404, h);
 

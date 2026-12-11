@@ -600,3 +600,26 @@ body.con-ficha:not(.ficha-min):not(.panel-oculto) .lectura span:nth-child(-n+2) 
 .res-nota { margin: 0; padding: 8px 10px; border-top: 1px solid var(--linea); font: 11px var(--mono); color: var(--papel-3); }
 .std-elegir { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; font-size: 13px; }
 .std-elegir select { font: inherit; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--linea-fuerte); background: inherit; color: inherit; }
+
+.plano-panel {
+  position: absolute; z-index: 650; right: calc(var(--der) + 16px); top: 70px;
+  width: min(310px, calc(100vw - 32px)); max-height: 45vh; overflow: auto;
+  padding: 12px; color: var(--papel); background: var(--tinta-2);
+  border: 1px solid var(--linea-fuerte); font: 13px var(--mono);
+}
+.plano-panel header, .plano-panel li, .plano-acciones {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.plano-panel p { margin: 8px 0; color: var(--papel-2); }
+.plano-panel ul { list-style: none; margin: 0; padding: 0; }
+.plano-panel li { padding: 6px 0; border-top: 1px solid var(--linea); }
+.plano-panel small { display: block; color: var(--fosforo); }
+.plano-panel button {
+  color: var(--papel); background: var(--tinta-3); border: 1px solid var(--linea-fuerte);
+  padding: 6px; font: inherit; cursor: pointer;
+}
+.plano-panel button:disabled { opacity: .45; cursor: default; }
+.plano-panel button:not(:disabled):hover { color: var(--tinta); background: var(--fosforo); }
+@media (max-width: 760px) {
+  .plano-panel { right: 16px; top: 62px; max-height: 34vh; }
+}

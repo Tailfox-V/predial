@@ -312,9 +312,9 @@
   let marca = null, consultaId = 0;
   const icono = (cargando) => L.divIcon({ className: "", html: `<div class="mira${cargando ? " cargando" : ""}"><i></i></div>`, iconSize: [44, 44], iconAnchor: [22, 22] });
 
-  async function llamar(ruta, params) {
+  async function llamar(ruta, params, { signal } = {}) {
     if (!api) throw new Error("sin-api");
-    const r = await fetch(`${api}${ruta}?${new URLSearchParams(params)}`);
+    const r = await fetch(`${api}${ruta}?${new URLSearchParams(params)}`, { signal });
     if (!r.ok) throw new Error(`http-${r.status}`);
     return r.json();
   }
@@ -356,6 +356,7 @@
   mapa.on("click", (e) => {
     if (mapa.getZoom() < ZOOM_PREDIOS - 0.5) return;
     if (mapa.getZoom() < ZOOM_CLIC) { mapa.flyTo(e.latlng, 17, { duration: 0.9 }); return; }
+    if (window.PlanoPredial?.seleccionar(e.latlng)) return;
     consultar(e.latlng.lat, e.latlng.lng);
   });
 
@@ -1111,5 +1112,5 @@
   addEventListener("resize", () => mapa.invalidateSize());
 
   // Funciones compartidas con capa.js (importación de KML/KMZ)
-  window.Predial = { mapa, estado, llamar, consultar, comunasEnPunto, abrirFicha, cerrarFicha, pintarEstado, paddingVista, esc, clp, num, titulo, $ };
+  window.Predial = { mapa, estado, api, llamar, consultar, comunasEnPunto, abrirFicha, cerrarFicha, pintarEstado, paddingVista, esc, clp, num, titulo, $ };
 })();
