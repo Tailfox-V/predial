@@ -14,6 +14,10 @@
   const tituloEstado = $("#estadoPlano");
   const instrucciones = "Acércate al mapa y pulsa dentro de los predios.";
   let consulta = null;
+  let manual = null, ultimoCandidato = null, numeroManual = 0;
+  const estiloPlano = { color: "#c8ff3c", weight: 2, fillOpacity: 0.22 };
+  const edicion = $("#edicionPlano");
+  const dibujar = $("#dibujarPlano");
 
   function mostrar(abierto) {
     panel.hidden = !abierto;
@@ -22,6 +26,7 @@
     if (!abierto) {
       consulta?.abort();
       consulta = null;
+      salirDibujo();
     }
     tituloEstado.textContent = instrucciones;
   }
@@ -128,8 +133,8 @@
   function actualizar() {
     const total = [...predios.values()].reduce((s, p) => s + p.area, 0);
     $("#prediosPlano").innerHTML = [...predios].map(([id, p]) => `<li>
-      <span><b>${esc(p.rol)}</b> · ${esc(p.comuna)}<small>${areaTexto(p.area)}</small></span>
-      <button type="button" data-quitar="${esc(id)}" aria-label="Quitar rol ${esc(p.rol)}">×</button>
+      <span><b>${esc(p.nombre || p.rol)}</b>${p.comuna ? ` · ${esc(p.comuna)}` : ""}<small>${areaTexto(p.area)}</small></span>
+      <button type="button" data-quitar="${esc(id)}" aria-label="Quitar ${esc(p.nombre || p.rol)}">×</button>
       </li>`).join("");
     $("#superficiePlano").textContent = predios.size ? `Suma referencial · ${areaTexto(total)}` : "";
     for (const id of ["svgPlano", "gisPlano", "limpiarPlano"]) $(`#${id}`).disabled = !predios.size;
@@ -141,12 +146,100 @@
     actualizar();
   }
 
+  function salirDibujo() {
+    manual?.vista.remove();
+    manual = null;
+    edicion.hidden = true;
+    dibujar.setAttribute("aria-pressed", "false");
+  }
+
+  function empezarDibujo() {
+    if (manual) return;
+    if (predios.size >= MAX_PREDIOS) {
+      tituloEstado.textContent = `El plano admite hasta ${MAX_PREDIOS} predios.`;
+      return;
+    }
+    consulta?.abort();
+    consulta = null;
+    manual = { vertices: [], vista: L.layerGroup().addTo(mapa) };
+    edicion.hidden = false;
+    dibujar.setAttribute("aria-pressed", "true");
+    $("#rolPlano").value = ultimoCandidato?.rol || "";
+    pintarBorrador();
+  }
+
+  function pintarBorrador() {
+    const { vertices, vista } = manual;
+    vista.clearLayers();
+    const puntos = vertices.map(([lon, lat]) => [lat, lon]);
+    if (puntos.length >= 3) {
+      L.polygon(puntos, { ...estiloPlano, interactive: false, dashArray: "5 4" }).addTo(vista);
+    } else if (puntos.length === 2) {
+      L.polyline(puntos, { ...estiloPlano, interactive: false }).addTo(vista);
+    }
+    for (const punto of puntos) {
+      L.circleMarker(punto, { radius: 4, color: "#c8ff3c", fillOpacity: 1, interactive: false }).addTo(vista);
+    }
+    $("#cerrarContorno").disabled = puntos.length < 3;
+    $("#deshacerPlano").disabled = !puntos.length;
+    tituloEstado.textContent = puntos.length < 3
+      ? "Pulsa las esquinas del predio en orden. Agrega al menos tres vértices."
+      : `${puntos.length} vértices. Sigue marcando esquinas o pulsa Cerrar contorno.`;
+  }
+
+  function anilloSimple(anillo) {
+    const giro = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    const solapan = (a, b, c, d, i) =>
+      Math.max(Math.min(a[i], b[i]), Math.min(c[i], d[i])) <= Math.min(Math.max(a[i], b[i]), Math.max(c[i], d[i]));
+    const n = anillo.length - 1;
+    for (let i = 0; i < n; i++) {
+      const a = anillo[i], b = anillo[i + 1];
+      for (let j = i + 2; j < n; j++) {
+        if (i === 0 && j === n - 1) continue;
+        const c = anillo[j], d = anillo[j + 1];
+        if (solapan(a, b, c, d, 0) && solapan(a, b, c, d, 1) &&
+            giro(a, b, c) * giro(a, b, d) <= 0 && giro(c, d, a) * giro(c, d, b) <= 0) return false;
+      }
+    }
+    return true;
+  }
+
+  function guardarContorno() {
+    if (!manual || manual.vertices.length < 3) return;
+    const vertices = manual.vertices;
+    const anillo = [...vertices, vertices[0]];
+    const area = superficie([anillo]);
+    if (!anilloSimple(anillo) || !Number.isFinite(area) || area < 0.1) {
+      tituloEstado.textContent = "Marca las esquinas en orden y evita cruzar los lados. Puedes deshacer el último vértice.";
+      return;
+    }
+    const [lon0, lat0] = vertices[0];
+    const orientacion = vertices.reduce((s, [x, y], i) =>
+      s + (x - lon0) * (anillo[i + 1][1] - lat0) - (y - lat0) * (anillo[i + 1][0] - lon0), 0);
+    if (orientacion < 0) anillo.reverse();
+    const rol = $("#rolPlano").value.trim();
+    const comuna = comunasEnPunto(lat0, lon0)[0];
+    const numero = ++numeroManual;
+    const nombre = rol || `Contorno ${numero}`;
+    const geometry = { type: "Polygon", coordinates: [anillo] };
+    const capa = L.geoJSON(geometry, { interactive: false, style: { ...estiloPlano, dashArray: "5 4" } }).addTo(mapa);
+    predios.set(`manual/${numero}`, {
+      rol: rol || null, nombre, comuna: comuna?.nombre || "", cod: comuna?.cod ?? null, area, geometry, capa,
+      punto: vertices[0], manual: true,
+    });
+    ultimoCandidato = null;
+    salirDibujo();
+    actualizar();
+    tituloEstado.textContent = `${nombre} agregado al plano.`;
+  }
+
   async function seleccionarPredio({ lat, lng }) {
     if (consulta) return;
     if (!api) {
       tituloEstado.textContent = "Configura el intermediario del visor para consultar el SII.";
       return;
     }
+    ultimoCandidato = null;
     const ctrl = new AbortController();
     consulta = ctrl;
     tituloEstado.textContent = "Buscando el rol y su deslinde…";
@@ -164,6 +257,7 @@
           return;
         }
         if (predios.size >= MAX_PREDIOS) throw new Error(`El plano admite hasta ${MAX_PREDIOS} predios.`);
+        ultimoCandidato = { rol };
         const coordinates = await detectar(+lat.toFixed(7), +lng.toFixed(7), c.layer, ctrl.signal);
         if (ctrl.signal.aborted) return;
         const geometry = { type: "Polygon", coordinates };
@@ -173,6 +267,7 @@
           color: "#c8ff3c", weight: 2, fillOpacity: 0.22,
         } }).addTo(mapa);
         predios.set(id, { rol, comuna: c.nombre, cod: c.cod, area, geometry, capa, punto: [lng, lat] });
+        ultimoCandidato = null;
         actualizar();
         tituloEstado.textContent = `Rol ${rol} agregado. Pulsa otro predio para sumarlo.`;
         return;
@@ -181,6 +276,7 @@
     } catch (error) {
       if (!ctrl.signal.aborted) tituloEstado.textContent = error.message.startsWith("http-")
         ? "La consulta al SII falló. Vuelve a intentarlo." : error.message;
+      if (!ctrl.signal.aborted) tituloEstado.textContent += " También puedes usar Dibujar contorno.";
     } finally {
       if (consulta === ctrl) consulta = null;
     }
@@ -201,7 +297,7 @@
     const features = [...predios.values()].map((p) => ({
       type: "Feature", geometry: p.geometry, properties: {
         rol: p.rol, comuna: p.comuna, codigo_comuna: p.cod,
-        superficie_referencial_m2: Math.round(p.area * 10) / 10, fuente: "Cartografía WMS del SII",
+        superficie_referencial_m2: Math.round(p.area * 10) / 10, fuente: p.manual ? "Trazado manual" : "Cartografía WMS del SII",
       },
     }));
     descargar("geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features }, null, 2));
@@ -237,7 +333,7 @@
       const [x, y] = proyectar(p.punto);
       return `<g><circle cx="${x}" cy="${y}" r="10" fill="#194d37"/><text x="${x}" y="${y + 4}" text-anchor="middle" fill="white" font-size="10">${i + 1}</text></g>`;
     }).join("");
-    const filas = lista.map((p, i) => `<text x="782" y="${145 + i * 22}" font-size="12">${i + 1}. ${esc(p.rol)} · ${esc(p.comuna)}</text>
+    const filas = lista.map((p, i) => `<text x="782" y="${145 + i * 22}" font-size="12">${i + 1}. ${esc(p.nombre || p.rol)}${p.comuna ? ` · ${esc(p.comuna)}` : ""}${p.manual ? " (manual)" : ""}</text>
       <text x="1088" y="${145 + i * 22}" text-anchor="end" font-size="12">${areaTexto(p.area)}</text>`).join("");
     descargar("svg", "image/svg+xml", `<svg xmlns="http://www.w3.org/2000/svg" width="297mm" height="210mm" viewBox="0 0 ${ancho} ${alto}">
       <title>Plano predial referencial</title><rect width="100%" height="100%" fill="white"/>
@@ -250,7 +346,7 @@
         <text x="53" y="677" font-size="12">${areaFmt.format(barra)} m aprox.</text>
         <text x="782" y="110" font-size="17" font-weight="700">Predios seleccionados</text>${filas}
         <text x="782" y="703" font-size="16" font-weight="700">Suma referencial · ${areaTexto(total)}</text>
-        <text x="32" y="757" font-size="13">Fuente: cartografía WMS del SII · Contornos y superficies estimados a partir de la imagen.</text>
+        <text x="32" y="757" font-size="13">Contornos y superficies referenciales · ${lista.some((p) => p.manual) ? "Incluye trazados manuales." : "Fuente: cartografía WMS del SII."}</text>
       </g></svg>`);
   }
 
@@ -268,12 +364,30 @@
     actualizar();
     tituloEstado.textContent = instrucciones;
   });
+  dibujar.addEventListener("click", empezarDibujo);
+  $("#deshacerPlano").addEventListener("click", () => {
+    manual.vertices.pop();
+    pintarBorrador();
+  });
+  $("#cerrarContorno").addEventListener("click", guardarContorno);
+  $("#cancelarContorno").addEventListener("click", () => {
+    salirDibujo();
+    tituloEstado.textContent = instrucciones;
+  });
   $("#svgPlano").addEventListener("click", exportarPlano);
   $("#gisPlano").addEventListener("click", exportarGeoJSON);
   window.PlanoPredial = {
     seleccionar(latlng) {
       if (panel.hidden) return false;
-      seleccionarPredio(latlng);
+      if (manual) {
+        const punto = [latlng.lng, latlng.lat];
+        const repetido = manual.vertices.findIndex(([lon, lat]) => lon === punto[0] && lat === punto[1]);
+        if (repetido === 0 && manual.vertices.length >= 3) guardarContorno();
+        else if (repetido < 0) {
+          manual.vertices.push(punto);
+          pintarBorrador();
+        }
+      } else seleccionarPredio(latlng);
       return true;
     },
   };

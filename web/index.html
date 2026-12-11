@@ -166,6 +166,18 @@
 <section class="plano-panel" id="panelPlano" aria-labelledby="tituloPlano" hidden>
   <header><strong id="tituloPlano">Plano predial</strong><button type="button" id="cerrarPlano" aria-label="Cerrar plano">×</button></header>
   <p id="estadoPlano" role="status">Acércate al mapa y pulsa dentro de los predios.</p>
+  <div class="plano-acciones">
+    <button type="button" id="dibujarPlano" aria-pressed="false">Dibujar contorno</button>
+  </div>
+  <div id="edicionPlano" hidden>
+    <label for="rolPlano">Rol (opcional)</label>
+    <input type="text" id="rolPlano" placeholder="Ej. 167-2" maxlength="30">
+    <div class="plano-acciones">
+      <button type="button" id="cerrarContorno" disabled>Cerrar contorno</button>
+      <button type="button" id="deshacerPlano" disabled>Deshacer</button>
+      <button type="button" id="cancelarContorno">Cancelar</button>
+    </div>
+  </div>
   <ul id="prediosPlano" aria-label="Predios seleccionados"></ul>
   <p id="superficiePlano"></p>
   <div class="plano-acciones">
@@ -189,6 +201,6 @@
 <script src="config.js"></script>
 <script src="app.js"></script>
 <script src="capa.js"></script>
-<script src="plano.js"></script>
+<script src="plano.js?v=2"></script>
 </body>
 </html>

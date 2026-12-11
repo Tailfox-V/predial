@@ -623,3 +623,6 @@ body.con-ficha:not(.ficha-min):not(.panel-oculto) .lectura span:nth-child(-n+2) 
 @media (max-width: 760px) {
   .plano-panel { right: 16px; top: 62px; max-height: 34vh; }
 }
+#edicionPlano { margin: 8px 0; }
+#edicionPlano input { width: 100%; margin: 4px 0 8px; padding: 6px; font: inherit; }
+#dibujarPlano[aria-pressed="true"] { border-color: var(--fosforo); color: var(--fosforo); }
