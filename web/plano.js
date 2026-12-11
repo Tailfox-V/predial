@@ -13,7 +13,7 @@
   const panel = $("#panelPlano");
   const tituloEstado = $("#estadoPlano");
   const instrucciones = "Acércate al mapa y pulsa dentro de los predios.";
-  let consulta = null;
+  let consulta = null, generandoKmz = false;
   let manual = null, ultimoCandidato = null, numeroManual = 0;
   const estiloPlano = { color: "#c8ff3c", weight: 2, fillOpacity: 0.22 };
   const edicion = $("#edicionPlano");
@@ -138,6 +138,7 @@
       </li>`).join("");
     $("#superficiePlano").textContent = predios.size ? `Suma referencial · ${areaTexto(total)}` : "";
     for (const id of ["svgPlano", "gisPlano", "limpiarPlano"]) $(`#${id}`).disabled = !predios.size;
+    $("#kmzPlano").disabled = !predios.size || generandoKmz;
   }
 
   function quitar(id) {
@@ -303,6 +304,77 @@
     descargar("geojson", "application/geo+json", JSON.stringify({ type: "FeatureCollection", features }, null, 2));
   }
 
+  // Transversa de Mercator para WGS84, con meridiano central de la zona UTM.
+  function coordenadasUTM([lon, lat], zona, sur) {
+    const a = 6378137;
+    const f = 1 / 298.257223563;
+    const e2 = f * (2 - f);
+    const ep2 = e2 / (1 - e2);
+    const phi = lat * RAD;
+    const sen = Math.sin(phi), cos = Math.cos(phi);
+    const n = a / Math.sqrt(1 - e2 * sen ** 2);
+    const t = Math.tan(phi) ** 2, c = ep2 * cos ** 2;
+    const d = (lon - (zona * 6 - 183)) * RAD * cos;
+    const m = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * phi
+      - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi)
+      + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi)
+      - 35 * e2 ** 3 / 3072 * Math.sin(6 * phi));
+    const este = 500000 + 0.9996 * n * (d + (1 - t + c) * d ** 3 / 6
+      + (5 - 18 * t + t ** 2 + 72 * c - 58 * ep2) * d ** 5 / 120);
+    const norte = (sur ? 10000000 : 0) + 0.9996 * (m + n * Math.tan(phi) * (d ** 2 / 2
+      + (5 - t + 9 * c + 4 * c ** 2) * d ** 4 / 24
+      + (61 - 58 * t + t ** 2 + 600 * c - 330 * ep2) * d ** 6 / 720));
+    return [este, norte];
+  }
+
+  async function exportarKMZ() {
+    if (!predios.size || generandoKmz) return;
+    generandoKmz = true;
+    actualizar();
+    try {
+      const filas = [["Predio", "Rol", "Comuna", "Anillo", "Vértice", "Este_m", "Norte_m", "Zona_UTM", "EPSG"]];
+      const marcas = [...predios.values()].map((p, indice) => {
+        const [lon, lat] = p.punto;
+        const zona = Math.min(60, Math.floor((lon + 180) / 6) + 1);
+        const sur = lat < 0, huso = `${zona}${sur ? "S" : "N"}`;
+        const epsg = (sur ? 32700 : 32600) + zona;
+        const nombre = p.nombre || p.rol;
+        const anillos = p.geometry.coordinates.map((anillo, i) => {
+          for (const [j, punto] of anillo.slice(0, -1).entries()) {
+            const [este, norte] = coordenadasUTM(punto, zona, sur);
+            filas.push([indice + 1, p.rol || "", p.comuna, i + 1, j + 1,
+              este.toFixed(2), norte.toFixed(2), huso, epsg]);
+          }
+          const etiqueta = i ? "innerBoundaryIs" : "outerBoundaryIs";
+          return `<${etiqueta}><LinearRing><coordinates>${anillo.map(([x, y]) => `${x},${y},0`).join(" ")}</coordinates></LinearRing></${etiqueta}>`;
+        });
+        const [este, norte] = coordenadasUTM(p.geometry.coordinates[0][0], zona, sur);
+        return `<Placemark><name>${esc(nombre)}</name><styleUrl>#predio</styleUrl>
+          <description>${esc(`${p.comuna || ""} · Superficie referencial: ${areaTexto(p.area)} · WGS 84 / UTM ${huso} (EPSG:${epsg}) · Primer vértice: E ${este.toFixed(2)} m, N ${norte.toFixed(2)} m · Todos los vértices: vertices-utm.csv dentro del KMZ.`)}</description>
+          <Polygon>${anillos.join("")}</Polygon></Placemark>`;
+      });
+      const kml = `<?xml version="1.0" encoding="UTF-8"?>
+        <kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Plano predial referencial</name>
+        <Style id="predio"><LineStyle><color>ff47883c</color><width>2</width></LineStyle>
+        <PolyStyle><color>5547883c</color></PolyStyle></Style>${marcas.join("")}</Document></kml>`;
+      const csv = filas.map((fila) => fila.map((v) => {
+        const texto = String(v);
+        return /[",\r\n]/.test(texto) ? '"' + texto.replaceAll('"', '""') + '"' : texto;
+      }).join(",")).join("\r\n");
+      const zip = new JSZip();
+      zip.file("doc.kml", kml);
+      zip.file("vertices-utm.csv", "\uFEFF" + csv);
+      const bytes = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+      descargar("kmz", "application/vnd.google-earth.kmz", bytes);
+      tituloEstado.textContent = "KMZ exportado con la tabla de vértices UTM.";
+    } catch {
+      tituloEstado.textContent = "No se pudo exportar el KMZ. Vuelve a intentarlo.";
+    } finally {
+      generandoKmz = false;
+      actualizar();
+    }
+  }
+
   function exportarPlano() {
     const lista = [...predios.values()];
     const ancho = 1122, alto = 794, margen = 32, mapaAncho = 722, mapaAlto = 638;
@@ -375,6 +447,7 @@
     tituloEstado.textContent = instrucciones;
   });
   $("#svgPlano").addEventListener("click", exportarPlano);
+  $("#kmzPlano").addEventListener("click", exportarKMZ);
   $("#gisPlano").addEventListener("click", exportarGeoJSON);
   window.PlanoPredial = {
     seleccionar(latlng) {
