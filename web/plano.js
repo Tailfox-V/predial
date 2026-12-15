@@ -123,7 +123,7 @@
       if (trazo.cortado) continue;
       if (trazo.borde) throw new Error("Pulsa más al interior del predio, lejos de la línea divisoria.");
       const dx = dy / Math.cos(lat * RAD);
-      return trazo.anillos.map((a) => a.map(([x, y]) => [
+      return simplificarDeslinde(trazo.anillos, [TAM / 2 + 0.5, TAM / 2 + 0.5]).map((a) => a.map(([x, y]) => [
         lon + (2 * x / TAM - 1) * dx, lat + (1 - 2 * y / TAM) * dy,
       ]).reverse());
     }
@@ -188,18 +188,101 @@
       : `${puntos.length} vértices. Sigue marcando esquinas o pulsa Cerrar contorno.`;
   }
 
+  function areaFirmada(anillo) {
+    return anillo.slice(1).reduce((area, [x, y], i) =>
+      area + anillo[i][0] * y - x * anillo[i][1], 0) / 2;
+  }
+
+  function contienePunto(anillo, [x, y]) {
+    let dentro = false;
+    for (let i = 1; i < anillo.length; i++) {
+      const [ax, ay] = anillo[i - 1], [bx, by] = anillo[i];
+      if ((ay > y) !== (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay)) dentro = !dentro;
+    }
+    return dentro;
+  }
+
+  function simplificarAnillo(anillo, tolerancia) {
+    const fin = anillo.length - 1;
+    const [x0, y0] = anillo[0];
+    let opuesto = 1, maxDist = 0;
+    // Divide el anillo cerrado en dos arcos para que el primer segmento no sea degenerado.
+    for (let i = 1; i < fin; i++) {
+      const [x, y] = anillo[i];
+      const dist = (x - x0) ** 2 + (y - y0) ** 2;
+      if (dist > maxDist) { maxDist = dist; opuesto = i; }
+    }
+    const conservar = new Set([0, opuesto, fin]);
+    const tramos = [[0, opuesto], [opuesto, fin]];
+    while (tramos.length) {
+      const [a, b] = tramos.pop();
+      const [x, y] = anillo[a], [bx, by] = anillo[b];
+      const dx = bx - x, dy = by - y, largo2 = dx ** 2 + dy ** 2;
+      let distanciaMaxima = tolerancia ** 2, quiebre = -1;
+      for (let i = a + 1; i < b; i++) {
+        const px = anillo[i][0] - x, py = anillo[i][1] - y;
+        const t = largo2 ? Math.max(0, Math.min(1, (px * dx + py * dy) / largo2)) : 0;
+        const distancia = (px - t * dx) ** 2 + (py - t * dy) ** 2;
+        if (distancia > distanciaMaxima) { distanciaMaxima = distancia; quiebre = i; }
+      }
+      if (quiebre >= 0) {
+        conservar.add(quiebre);
+        tramos.push([a, quiebre], [quiebre, b]);
+      }
+    }
+    return anillo.filter((_, i) => conservar.has(i));
+  }
+
+  function simplificarDeslinde(anillos, punto) {
+    const salida = anillos.slice();
+    const areas = anillos.map(areaFirmada);
+    const areaNeta = Math.abs(areas.reduce((a, b) => a + b, 0));
+    let margen = areaNeta * 0.02;
+    for (const [i, anillo] of anillos.entries()) {
+      // Amplitud ligada al tamaño del recinto, con un máximo de dos píxeles de la imagen fuente.
+      const tolerancia = Math.min(2, Math.max(0.8, Math.sqrt(Math.abs(areas[i])) / 40));
+      for (const factor of [1, 0.7, 0.5]) {
+        const simple = simplificarAnillo(anillo, tolerancia * factor);
+        if (simple.length < 4 || simple.length >= anillo.length) continue;
+        const area = areaFirmada(simple);
+        const diferencia = Math.abs(area - areas[i]);
+        if (Math.sign(area) !== Math.sign(areas[i]) ||
+            diferencia > Math.min(margen, Math.abs(areas[i]) * 0.02) ||
+            !anilloSimple(simple) || contienePunto(simple, punto) !== (i === 0)) continue;
+        const finales = simple.slice(1);
+        const alteraAnillos = salida.some((otro, j) => {
+          if (j === i) return false;
+          if (otro.slice(1).some((b, k) => finales.some((d, l) =>
+            segmentosSeCruzan(otro[k], b, simple[l], d)))) return true;
+          if (!i) return !contienePunto(simple, otro[0]);
+          if (!j) return !contienePunto(otro, simple[0]);
+          return contienePunto(simple, otro[0]) || contienePunto(otro, simple[0]);
+        });
+        if (alteraAnillos) continue;
+        salida[i] = simple;
+        margen -= diferencia;
+        break;
+      }
+    }
+    return salida;
+  }
+
+  function segmentosSeCruzan(a, b, c, d) {
+    const giro = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+    const solapan = (i) => Math.max(Math.min(a[i], b[i]), Math.min(c[i], d[i])) <=
+      Math.min(Math.max(a[i], b[i]), Math.max(c[i], d[i]));
+    return solapan(0) && solapan(1) &&
+      giro(a, b, c) * giro(a, b, d) <= 0 && giro(c, d, a) * giro(c, d, b) <= 0;
+  }
+
   function anilloSimple(anillo) {
-    const giro = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
-    const solapan = (a, b, c, d, i) =>
-      Math.max(Math.min(a[i], b[i]), Math.min(c[i], d[i])) <= Math.min(Math.max(a[i], b[i]), Math.max(c[i], d[i]));
     const n = anillo.length - 1;
     for (let i = 0; i < n; i++) {
       const a = anillo[i], b = anillo[i + 1];
       for (let j = i + 2; j < n; j++) {
         if (i === 0 && j === n - 1) continue;
         const c = anillo[j], d = anillo[j + 1];
-        if (solapan(a, b, c, d, 0) && solapan(a, b, c, d, 1) &&
-            giro(a, b, c) * giro(a, b, d) <= 0 && giro(c, d, a) * giro(c, d, b) <= 0) return false;
+        if (segmentosSeCruzan(a, b, c, d)) return false;
       }
     }
     return true;
