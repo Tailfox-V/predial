@@ -27,3 +27,8 @@ body.utm-drawing #mapa,body.utm-drawing #mapa .leaflet-interactive{cursor:crossh
 #utmEditSave{background:#facc15!important;color:#111!important;font-weight:600!important}
 .utm-edit-handle{box-sizing:border-box;display:flex!important;align-items:center;justify-content:center;border:2px solid #facc15;border-radius:3px;background:#111827;color:#facc15;font:700 11px Arial;cursor:move!important;box-shadow:0 1px 6px #0008}
 .utm-edit-handle.selected{background:#facc15;color:#111827;border-color:white}
+
+#utmPrintSettings{margin-top:10px;border-top:1px solid var(--linea-fuerte);padding-top:8px}
+#utmPrintSettings label{display:block;margin:5px 0}
+#utmPrintSettings .utm-row{justify-content:space-between}
+#utmPrintSettings input:not([type=checkbox]),#utmPrintDetail{width:100%}

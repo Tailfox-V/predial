@@ -27,7 +27,15 @@
     <section><label>Capas superpuestas (independientes del SII)</label><div class="utm-row"><button id="utmImport">Añadir KML/KMZ/GeoJSON</button><input id="utmFiles" type="file" multiple accept=".kml,.kmz,.geojson,.json" hidden></div>
     <details><summary>Añadir imagen con extensión UTM</summary><p>PNG/JPG orientado al norte, sin rotación. Indica las esquinas en el huso elegido.</p><input id="utmImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="utm-row"><input id="utmMinE" type="number" placeholder="E mínimo"><input id="utmMinN" type="number" placeholder="N mínimo"><input id="utmMaxE" type="number" placeholder="E máximo"><input id="utmMaxN" type="number" placeholder="N máximo"></div><button id="utmImgAdd">Superponer imagen</button></details>
     <div id="utmLayers"></div></section>
-    <section><label>Elementos dibujados</label><div id="utmObjects"></div><div class="utm-row"><button id="utmCsv">CSV UTM</button><button id="utmDxf">DXF UTM</button><button id="utmKmz">KMZ + UTM</button><button id="utmPrint">Imprimir plano</button></div></section>`;
+    <section><label>Elementos dibujados</label><div id="utmObjects"></div><div class="utm-row"><button id="utmCsv">CSV UTM</button><button id="utmDxf">DXF UTM</button><button id="utmKmz">KMZ + UTM</button><button id="utmPrint">Imprimir plano</button></div>
+    <details id="utmPrintSettings"><summary>Configurar impresión cartográfica</summary>
+      <label for="utmPrintTitle">Título del plano</label><input id="utmPrintTitle" value="Plano de ubicación" maxlength="100">
+      <div class="utm-row"><label for="utmPrintPaper">Papel</label><select id="utmPrintPaper"><option value="A4">A4 horizontal</option><option value="A3">A3 horizontal</option></select></div>
+      <div class="utm-row"><label for="utmPrintExtent">Extensión</label><select id="utmPrintExtent"><option value="elements">Ajustar a elementos</option><option value="view">Vista actual</option></select></div>
+      <label><input type="checkbox" id="utmPrintSatellite" checked> Imagen satelital</label>
+      <label><input type="checkbox" id="utmPrintGrid" checked> Coordenadas en marco UTM</label>
+      <label for="utmPrintDetail">Recuadro de detalle (opcional)</label><select id="utmPrintDetail"><option value="-1">Sin detalle</option></select>
+    </details></section>`;
   document.body.append(dock,panel);
   if (typeof proj4 !== "function") { $("#utmStatus").textContent = "No se pudo cargar la biblioteca de proyección UTM."; }
   const zone = () => +$("#utmZone").value;
@@ -230,21 +238,27 @@
   const esc=P.esc;
   function kml(g){const coords=p=>p.map(c=>c.slice(0,2).join(",")).join(" ");switch(g.type){case"Point":return "<Point><coordinates>"+coords([g.coordinates])+"</coordinates></Point>";case"LineString":return "<LineString><coordinates>"+coords(g.coordinates)+"</coordinates></LineString>";case"Polygon":return "<Polygon>"+g.coordinates.map((r,i)=>{const t=i?"innerBoundaryIs":"outerBoundaryIs";return "<"+t+"><LinearRing><coordinates>"+coords(r)+"</coordinates></LinearRing></"+t+">";}).join("")+"</Polygon>";case"GeometryCollection":return "<MultiGeometry>"+g.geometries.map(kml).join("")+"</MultiGeometry>";default:return "<MultiGeometry>"+g.coordinates.map(c=>kml({type:g.type.replace("Multi",""),coordinates:c})).join("")+"</MultiGeometry>";}}
   $("#utmKmz").onclick=withData(async fs=>{const z=new JSZip();z.file("doc.kml",'<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document>'+fs.map(f=>"<Placemark><name>"+esc(name(f))+"</name>"+kml(f.geometry)+"</Placemark>").join("")+"</Document></kml>");z.file("vertices-utm.csv","\uFEFF"+rows(fs));download("plano-utm-"+zone()+"S.kmz",await z.generateAsync({type:"uint8array"}),"application/vnd.google-earth.kmz");});
-  $("#utmPrint").onclick=withData(fs=>{
-    const rings=fs.flatMap(f=>pieces(f.geometry).map(r=>({...r,name:name(f),q:r.p.map(xy)})));
-    const pts=rings.flatMap(r=>r.q);if(!pts.length)throw Error("Sin geometrías.");
-    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
-    pts.forEach(([x,y])=>{minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);});
-    const w=960,h=550,s=Math.min(820/Math.max(10,maxX-minX),430/Math.max(10,maxY-minY)), X=x=>70+(x-minX)*s+(820-(maxX-minX)*s)/2,Y=y=>485-(y-minY)*s-(430-(maxY-minY)*s)/2;
-    const raw=Math.max(maxX-minX,maxY-minY,10)/5;const pow=10**Math.floor(Math.log10(raw));const step=([1,2,5,10].find(v=>v*pow>=raw))*pow;
-    let grid="";for(let x=Math.ceil(minX/step)*step;x<=maxX;x+=step)grid+='<path d="M'+X(x)+' 40 V500" stroke="#cbd5e1" stroke-dasharray="3 4"/><text x="'+X(x)+'" y="518" text-anchor="middle">'+Math.round(x)+'</text>';
-    for(let y=Math.ceil(minY/step)*step;y<=maxY;y+=step)grid+='<path d="M58 '+Y(y)+' H900" stroke="#cbd5e1" stroke-dasharray="3 4"/><text x="54" y="'+Y(y)+'" text-anchor="end">'+Math.round(y)+'</text>';
-    const shapes=rings.map(r=>{const p=r.q.map(([x,y])=>X(x)+","+Y(y)).join(" ");return r.type==="point"?'<circle cx="'+X(r.q[0][0])+'" cy="'+Y(r.q[0][1])+'" r="4" fill="#111827"/>':"<"+(r.type==="poly"?"polygon":"polyline")+' points="'+p+'" stroke="#111827" stroke-width="1.6" fill="none"/>';}).join("");
-    const pointLabels=rings.filter(r=>r.type==="point").map(r=>'<text x="'+(X(r.q[0][0])+6)+'" y="'+(Y(r.q[0][1])-6)+'">'+esc(r.name)+'</text>').join("");
-    const scaleRaw=130/s,scalePow=10**Math.floor(Math.log10(scaleRaw)),scale=([5,2,1].find(v=>v*scalePow<=scaleRaw)||1)*scalePow;
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+w+' '+h+'" font-family="Arial" font-size="11" width="100%"><rect x="58" y="40" width="842" height="460" fill="#fff" stroke="#64748b"/>'+grid+shapes+pointLabels+'<text x="920" y="25" text-anchor="middle" font-size="16">N</text><path d="M920 33 L910 56 L920 51 L930 56 Z" fill="#111827"/><path d="M70 535 H'+(70+scale*s)+'" stroke="#111827" stroke-width="4"/><text x="'+(80+scale*s)+'" y="539">'+scale+' m</text></svg>';
-    const win=window.open("","_blank");if(!win)throw Error("Permite las ventanas emergentes para imprimir.");win.document.write('<!doctype html><html lang="es"><meta charset="utf-8"><title>Plano UTM</title><style>@page{size:A4 landscape;margin:10mm}body{font:12px Arial;color:#111827}h1{font-size:20px;margin:0}p{margin:5px 0}svg{display:block}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:5px;text-align:left}@media print{button{display:none}thead{display:table-header-group}}</style><button onclick="print()">Imprimir / Guardar PDF</button><h1>Plano de contornos</h1><p>WGS84 / UTM '+zone()+'S · EPSG:'+ (32700+zone())+' · Norte de cuadrícula · Coordenadas en metros</p>'+svg+'<p>Contornos referenciales. Plano vectorial sin imagen de fondo.</p><table><thead><tr><th>Elemento</th><th>Medición UTM</th></tr></thead><tbody>'+fs.map(f=>'<tr><td>'+esc(name(f))+'</td><td>'+esc(measure(f))+'</td></tr>').join("")+'</tbody></table><h2>Cuadro de vértices UTM</h2><table><thead><tr><th>Elemento</th><th>Parte</th><th>Vértice</th><th>Este (m)</th><th>Norte (m)</th></tr></thead><tbody>'+fs.flatMap(f=>pieces(f.geometry).flatMap((r,i)=>r.p.map((c,j)=>{const [e,n]=xy(c);return '<tr><td>'+esc(name(f))+'</td><td>'+(i+1)+'</td><td>'+(j+1)+'</td><td>'+fmt(e)+'</td><td>'+fmt(n)+'</td></tr>';}))).join('')+'</tbody></table></html>');win.document.close();
-  });
+  function printOptions(){
+    const select=$("#utmPrintDetail"),previous=select.value;select.replaceChildren();
+    const empty=document.createElement("option");empty.value="-1";empty.textContent="Sin detalle";select.append(empty);
+    all().forEach((f,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=name(f);select.append(o);});
+    select.value=[...select.options].some(o=>o.value===previous)?previous:"-1";
+  }
+  $("#utmPrintSettings").addEventListener("toggle",()=>{if($("#utmPrintSettings").open)printOptions();});
+  $("#utmPrintDetail").addEventListener("focus",printOptions);
+  $("#utmPrint").onclick=async()=>{
+    try{
+      if(edit)throw Error("Guarda o cancela la edición antes de imprimir.");
+      if(typeof proj4!=="function"||!window.PredialPrint)throw Error("Impresión UTM no disponible.");
+      const fs=all(),items=fs.map((f,i)=>({name:name(f),color:window.PredialPrint.colors[i%window.PredialPrint.colors.length],parts:pieces(f.geometry).map(r=>({...r,q:r.p.map(xy)}))})).filter(i=>i.parts.length);
+      let view=null;
+      if($("#utmPrintExtent").value==="view"||!items.length){
+        const b=mapa.getBounds();view=[b.getNorthWest(),b.getNorthEast(),b.getSouthWest(),b.getSouthEast()].map(p=>xy([p.lng,p.lat]));
+      }
+      await window.PredialPrint.open({title:$("#utmPrintTitle").value.trim()||"Plano de ubicación",paper:$("#utmPrintPaper").value,epsg:32700+zone(),items,view,detailIndex:Number($("#utmPrintDetail").value),sat:$("#utmPrintSatellite").checked,grid:$("#utmPrintGrid").checked});
+    }catch(e){say(e.message);}
+  };
   updateDraft();render();const c=mapa.getCenter();read([c.lng,c.lat]);
 })();
+
 
