@@ -115,7 +115,7 @@
         capa.on("mouseout", () => contornos.resetStyle(capa));
         capa.on("tooltipopen", () => { if (mapa.getZoom() >= ZOOM_PREDIOS) capa.closeTooltip(); });
         capa.on("click", (e) => {
-          if (mapa.getZoom() >= ZOOM_PREDIOS) return;  // el clic lo maneja la consulta de predios
+          if (!estado.consultaRol || window.TrabajoUTM?.dibujando() || mapa.getZoom() >= ZOOM_PREDIOS) return;  // el clic lo maneja la consulta de predios
           L.DomEvent.stop(e);
           elegirComuna(c);
         });
@@ -154,6 +154,16 @@
 
   // ── Capas de predios del SII ────────────────────────────
   const capasSII = new Map();
+  estado.siiVisible = true;
+  estado.consultaRol = true;
+  function fijarSII(visible) {
+    estado.siiVisible = visible; actualizarCapas(); actualizarAviso();
+  }
+  function fijarConsultaRol(activa) {
+    estado.consultaRol = activa;
+    if (!activa) { cerrarFicha(); window.PlanoPredial?.cancelarConsulta(); }
+    actualizarAviso();
+  }
   // Se pide cada tesela al SII en 1,5× su tamaño y se muestra a 256 px: las líneas quedan más delgadas.
   // Con los números de rol se pide al tamaño normal para que el texto no se achique.
   const ESCALA_LINEAS = 1.5;
@@ -174,7 +184,7 @@
   }
   function actualizarCapas() {
     const z = mapa.getZoom();
-    if (z < ZOOM_PREDIOS - 0.5) {
+    if (!estado.siiVisible || z < ZOOM_PREDIOS - 0.5) {
       capasSII.forEach((capa) => mapa.removeLayer(capa)); capasSII.clear();
       return;
     }
@@ -193,6 +203,7 @@
   function actualizarAviso() {
     const z = mapa.getZoom();
     let t = "";
+    if (!estado.siiVisible || !estado.consultaRol) { aviso.hidden = true; return; }
     if (estado.comuna && z < ZOOM_PREDIOS - 0.5) t = "Acércate para ver los deslindes de los predios";
     else if (z >= ZOOM_PREDIOS - 0.5 && z < ZOOM_CLIC) t = "Acércate un poco más y toca un predio";
     aviso.textContent = t; aviso.hidden = !t;
@@ -354,6 +365,9 @@
   }
 
   mapa.on("click", (e) => {
+    if (window.TrabajoUTM?.clic(e.latlng)) return;
+    if (window.PlanoPredial?.seleccionar(e.latlng, true)) return;
+    if (!estado.consultaRol) return;
     if (mapa.getZoom() < ZOOM_PREDIOS - 0.5) return;
     if (mapa.getZoom() < ZOOM_CLIC) { mapa.flyTo(e.latlng, 17, { duration: 0.9 }); return; }
     if (window.PlanoPredial?.seleccionar(e.latlng)) return;
@@ -1112,5 +1126,6 @@
   addEventListener("resize", () => mapa.invalidateSize());
 
   // Funciones compartidas con capa.js (importación de KML/KMZ)
-  window.Predial = { mapa, estado, api, llamar, consultar, comunasEnPunto, abrirFicha, cerrarFicha, pintarEstado, paddingVista, esc, clp, num, titulo, $ };
+  window.Predial = { mapa, estado, fijarSII, fijarConsultaRol, api, llamar, consultar, comunasEnPunto, abrirFicha, cerrarFicha, pintarEstado, paddingVista, esc, clp, num, titulo, $ };
 })();
+

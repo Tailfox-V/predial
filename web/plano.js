@@ -533,8 +533,10 @@
   $("#kmzPlano").addEventListener("click", exportarKMZ);
   $("#gisPlano").addEventListener("click", exportarGeoJSON);
   window.PlanoPredial = {
-    seleccionar(latlng) {
-      if (panel.hidden) return false;
+    cancelarConsulta() { consulta?.abort(); consulta = null; },
+    geometria() { return [...predios.values()].map(p => ({type:"Feature", properties:{name:p.nombre || p.rol}, geometry:p.geometry})); },
+    seleccionar(latlng, soloManual = false) {
+      if (panel.hidden || (soloManual && !manual)) return false;
       if (manual) {
         const punto = [latlng.lng, latlng.lat];
         const repetido = manual.vertices.findIndex(([lon, lat]) => lon === punto[0] && lat === punto[1]);
@@ -548,3 +550,4 @@
     },
   };
 })();
+

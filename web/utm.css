@@ -1,0 +1,19 @@
+#utmDock{position:fixed;right:62px;bottom:72px;z-index:955;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;max-width:calc(100vw - 25px)}
+#utmDock button,#utmPanel button{font:12px var(--mono);color:var(--papel);background:var(--tinta-2);border:1px solid var(--linea-fuerte);padding:8px 10px;cursor:pointer}
+#utmDock button[aria-pressed=true],#utmPanel button[aria-pressed=true]{background:var(--fosforo);color:var(--tinta)}
+#utmPanel{position:fixed;right:16px;bottom:116px;width:min(350px,calc(100vw - 32px));max-height:65vh;overflow:auto;z-index:960;background:var(--tinta-2);border:1px solid var(--linea-fuerte);padding:14px;color:var(--papel);font:12px var(--mono);box-shadow:0 10px 30px #0006}
+#utmPanel[hidden]{display:none}
+#utmPanel header,#utmPanel .utm-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#utmPanel header{justify-content:space-between;font-size:15px}
+#utmPanel section{border-top:1px solid var(--linea-fuerte);margin-top:10px;padding-top:10px}
+#utmPanel section>label,#utmPanel summary{display:block;margin-bottom:5px;color:var(--papel-2)}
+#utmPanel input:not([type=checkbox]):not([type=range]),#utmPanel select{min-width:0;max-width:100%;background:var(--tinta);color:var(--papel);border:1px solid var(--linea-fuerte);font:inherit;padding:7px}
+#utmPanel .utm-row input[type=number]{width:calc(50% - 3px)}
+#utmPanel input[type=range]{width:85px;accent-color:var(--fosforo)}
+#utmPanel button:disabled{opacity:.35;cursor:default}
+#utmPanel p{margin:7px 0;color:var(--papel-2)}
+#utmPanel .utm-item{border-bottom:1px solid var(--linea-fuerte);padding:5px 0;display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+#utmPanel .utm-item span{flex:1;overflow-wrap:anywhere}
+#utmRead{background:var(--tinta);color:var(--fosforo);font:11px var(--mono);padding:8px;border:1px solid var(--linea-fuerte)}
+body.utm-drawing #mapa,body.utm-drawing #mapa .leaflet-interactive{cursor:crosshair}
+@media(max-width:760px){#utmDock{right:12px;bottom:55vh}#utmPanel{bottom:calc(55vh + 45px);max-height:38vh}#utmRead{display:none}}
