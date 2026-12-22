@@ -375,6 +375,7 @@
   mapa.on("click", (e) => {
     if (window.TrabajoUTM?.clic(e.latlng)) return;
     if (window.PlanoPredial?.seleccionar(e.latlng, true)) return;
+    if ($("#panelPlano").hidden && window.SuelosCiren?.clic(e.latlng)) return;
     if (!estado.consultaRol) return;
     if (mapa.getZoom() < ZOOM_PREDIOS - 0.5) return;
     if (mapa.getZoom() < ZOOM_CLIC) { mapa.flyTo(e.latlng, 17, { duration: 0.9 }); return; }

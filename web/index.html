@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="utm.css?v=4">
+<link rel="stylesheet" href="suelos.css?v=1">
 </head>
 <body class="inicio">
 
@@ -123,6 +124,24 @@
     <div class="capa-info" id="capaInfo" hidden></div>
   </div>
 
+  <div class="paso" id="suelosCiren">
+    <span class="rotulo">Capas temáticas <i>CIREN / IDE MINAGRI</i></span>
+    <button class="importar" id="btnSuelos" type="button" aria-pressed="false" aria-controls="suelosOpciones">
+      <span><b>Capacidad de uso de los suelos</b><small>Cartografía agrológica oficial · CIREN</small></span>
+    </button>
+    <div id="suelosOpciones" hidden>
+      <label for="suelosRegion">Cobertura</label>
+      <select id="suelosRegion" aria-label="Región de la capa de suelos"></select>
+      <label for="suelosOpacidad">Opacidad <output id="suelosPorcentaje">80%</output></label>
+      <input id="suelosOpacidad" type="range" min="10" max="100" step="5" value="80">
+      <div id="suelosLeyenda" aria-label="Clases de capacidad de uso"></div>
+      <label class="suelos-check"><input id="suelosConsulta" type="checkbox"> Consultar clase con un clic</label>
+      <button id="suelosExportar" type="button">Descargar GeoJSON de la vista</button>
+      <p id="suelosEstado" role="status"></p>
+      <a href="https://esri.ciren.cl/server/rest/services/IDEMINAGRI/SUELOS_AGROLOGICOS/MapServer" target="_blank" rel="noopener noreferrer">Fuente oficial y capas regionales ↗</a>
+    </div>
+  </div>
+
   <div class="estado" id="estado" aria-live="polite"></div>
 
   <footer class="pie">
@@ -201,7 +220,8 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
 <script src="config.js"></script>
-<script src="app.js?v=utm2"></script>
+<script src="app.js?v=utm3"></script>
+<script src="suelos.js?v=1"></script>
 <script src="capa.js"></script>
 <script src="plano.js?v=5"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"></script>

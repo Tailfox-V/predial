@@ -1,0 +1,17 @@
+/* Suelos CIREN */
+#btnSuelos { color: var(--papel); border-style: solid; }
+#btnSuelos[aria-pressed="true"] { border-color: var(--fosforo); background: rgba(200,255,60,.08); }
+#suelosOpciones { margin-top: 9px; font: 12px var(--mono); color: var(--papel-2); }
+#suelosOpciones[hidden] { display: none; }
+#suelosOpciones > label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 9px 0 5px; }
+#suelosRegion, #suelosExportar { display: block; width: 100%; padding: 8px; background: var(--tinta); border: 1px solid var(--linea-fuerte); color: var(--papel); font: inherit; }
+#suelosExportar:not(:disabled) { cursor: pointer; }
+#suelosExportar:disabled { opacity: .55; }
+#suelosOpacidad { width: 100%; accent-color: var(--fosforo); }
+#suelosLeyenda { display: grid; grid-template-columns: repeat(3,1fr); gap: 6px; padding: 9px 0; }
+#suelosLeyenda span { display: flex; align-items: center; gap: 5px; }
+#suelosLeyenda i { height: 12px; width: 16px; flex: none; border: 1px solid #bebebe; }
+#suelosOpciones .suelos-check { justify-content: flex-start; margin-bottom: 10px; }
+#suelosConsulta { accent-color: var(--fosforo); }
+#suelosEstado { margin: 8px 0; font-size: 11px; line-height: 1.4; }
+#suelosOpciones a { color: var(--papel-2); font-size: 11px; }
