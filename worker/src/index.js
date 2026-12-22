@@ -165,6 +165,34 @@ async function imagenDeslindes(p, h) {
   }
 }
 
+// Lectura restringida del DEM Copernicus GLO-30; no acepta URLs arbitrarias.
+// Las teselas COG se leen por bloques, sin descargar archivos enteros.
+const RELIEVE_RE = /^\/relieve\/copernicus\/S(\d{2})\/W(\d{3})\.tif$/;
+const RELIEVE_CORS = {
+  "Access-Control-Allow-Headers": "Range",
+  "Access-Control-Expose-Headers": "Content-Range, Accept-Ranges, Content-Length",
+};
+async function relieveCopernicus(req, match, h) {
+  const lat = Number(match[1]), lon = Number(match[2]);
+  if (lat < 17 || lat > 57 || lon < 66 || lon > 111) return json({error:"Tesela fuera de Chile"},400,h);
+  const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.get("Range") || "");
+  if (!range) return json({error:"Se requiere un rango de bytes"},400,h);
+  const start=Number(range[1]),end=Number(range[2]);
+  if (!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||end<start||end-start+1>4*1024*1024||end>150*1024*1024)
+    return json({error:"Rango de relieve inválido"},416,h);
+  const name="Copernicus_DSM_COG_10_S"+match[1]+"_00_W"+match[2]+"_00_DEM";
+  try {
+    const r=await fetch("https://copernicus-dem-30m.s3.eu-central-1.amazonaws.com/"+name+"/"+name+".tif",{
+      headers:{Range:"bytes="+start+"-"+end},signal:AbortSignal.timeout(20000)
+    });
+    if (r.status!==206) return json({error:"Tesela de elevación no disponible"},r.status===404?404:502,h);
+    const cr=r.headers.get("Content-Range"),len=Number(r.headers.get("Content-Length"));
+    if(!cr||!Number.isFinite(len)||len<1||len>end-start+1)return json({error:"Bloque DEM inválido"},502,h);
+    return new Response(r.body,{status:206,headers:{...h,"Content-Type":"image/tiff","Content-Range":cr,
+      "Content-Length":String(len),"Accept-Ranges":"bytes","Cache-Control":"public, max-age=604800"}});
+  } catch { return json({error:"No respondió el DEM Copernicus"},502,h); }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
@@ -172,6 +200,13 @@ export default {
       return manejarMcp(req, env, { punto: predioPorPunto, rol: predioPorRol, direccion: prediosPorDireccion });
     }
     const h = cors(req.headers.get("Origin") || "", env);
+    const dem = RELIEVE_RE.exec(url.pathname);
+    if(dem){
+      Object.assign(h,RELIEVE_CORS);
+      if(req.method==="OPTIONS")return new Response(null,{status:204,headers:h});
+      if(req.method!=="GET")return json({error:"método no permitido"},405,h);
+      return relieveCopernicus(req,dem,h);
+    }
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: h });
     if (req.method !== "GET") return json({ error: "método no permitido" }, 405, h);
 

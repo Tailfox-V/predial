@@ -40,6 +40,18 @@ async function run(name,f,settings={},g=canal){
  let sparse=await run('longitudinal grade', (x,y)=>100+x*.02+Math.max(0,y-400)*.7);
  let dense=await run('densified grade', (x,y)=>100+x*.02+Math.max(0,y-400)*.7,{},line(Array.from({length:51},(_,i)=>[i*20,0])));assert(Math.abs(sparse.r.m2-dense.r.m2)<150);
  let strict=await run('strict',hill,{continuidad:'estricto'});assert(strict.r.relieve.celdas_reparadas===0);
+ // Quebrada angosta de fondo plano: el método de pendiente individual
+ // abre una lengua de 60m entre laderas. Pie de monte debe interrumpirla.
+ const ravine=(x,y)=>100+Math.min(40,Math.max(0,y-300)*.8)*Math.min(1,Math.max(0,Math.abs(x-500)-30)/30);
+ const ravineNormal=await run('ravine legacy',ravine,{continuidad:'normal'});
+ const ravinePie=await run('ravine footslope',ravine,{continuidad:'pie',anchoValle:100});
+ assert(ravineNormal.r.relieve.alcance_observado_m>800);
+ assert(ravinePie.r.relieve.alcance_observado_m<500);
+ assert(ravinePie.r.relieve.celdas_quebradas+ravinePie.r.relieve.celdas_filtro_anchura>0);
+ const plateauPie=await run('footslope flat valley',()=>100,{continuidad:'pie'});
+ assert(Math.abs(plateauPie.r.m2-1e6)<500);
+ const reversedPie=await run('footslope reverse',ravine,{continuidad:'pie',lado:'right',invertir:true});
+ assert(Math.abs(reversedPie.r.m2-ravinePie.r.m2)<.1);
  await assert.rejects(v2.generar(canal,{}, {samplerFactory:factory(()=>NaN)}),/sin datos/);
  let aborted=new AbortController();aborted.abort();await assert.rejects(v2.generar(canal,{}, {signal:aborted.signal,samplerFactory:factory(()=>100)}),{name:'AbortError'});
  console.log('REGRESSION OK');

@@ -1,9 +1,10 @@
-/* Límite de valle a partir de elevaciones abiertas SRTM / Mapzen Terrarium.
+/* Límite de valle a partir de Copernicus GLO-30 y SRTM / Mapzen Terrarium.
    Estimación topográfica: no determina derechos, cultivos ni superficie regada. */
 ((root)=>{
   "use strict";
   const SOURCE="Mapzen Terrain Tiles / SRTM (AWS Open Data)",ZOOM=13,SIZE=256;
-  const VERSION="2.0";
+  const VERSION="3.0", COP_SOURCE="Copernicus DEM GLO-30 (DSM, AWS Open Data, edición 2021)";
+  const COP_CREDIT="produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.";
   const tiles=new Map(), url="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
   const geom=mp=>mp.length===1?{type:"Polygon",coordinates:mp[0]}:{type:"MultiPolygon",coordinates:mp};
   const abort=signal=>{if(signal?.aborted)throw new DOMException("Cancelado","AbortError");};
@@ -49,7 +50,60 @@
       const [x,y]=pixels(lon,lat),ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
       return (1-v)*((1-u)*pixel(ix,iy)+u*pixel(ix+1,iy))+v*((1-u)*pixel(ix,iy+1)+u*pixel(ix+1,iy+1));
     }
-    return {elevation,count:need.length};
+    return {elevation,count:need.length,source:SOURCE};
+  }
+  // Copernicus GLO-30: lee solo la ventana nativa de cada COG a través
+  // del intermediario restringido. Nunca se mezclan dos DEM en un cálculo.
+  async function createCopernicusSampler(bbox,{signal,progress=()=>{},open,api=root.Predial?.api}={}){
+    if(!open){
+      if(!api||!root.GeoTIFF?.fromUrl)throw Error("Copernicus no disponible en este visor");
+      open=(south,west)=>root.GeoTIFF.fromUrl(api+"/relieve/copernicus/S"+String(-south).padStart(2,"0")+"/W"+String(-west).padStart(3,"0")+".tif",{blockSize:65536,cacheSize:64,maxRanges:0,allowFullFile:false},signal);
+    }
+    const cells=[],local=new Map(),pad=2/3600;
+    for(let y=Math.floor(bbox[1]-pad);y<=Math.floor(bbox[3]+pad);y++)
+      for(let x=Math.floor(bbox[0]-pad);x<=Math.floor(bbox[2]+pad);x++)cells.push({south:y,west:x});
+    if(cells.length>9)throw Error("La extensión requiere demasiadas teselas Copernicus");
+    let done=0;
+    progress("Cargando elevación Copernicus GLO-30 · 0/"+cells.length+"…");
+    for(const {south,west} of cells){
+      abort(signal);
+      const tiff=await open(south,west);
+      try{
+        const image=await tiff.getImage(),bounds=image.getBoundingBox(),width=image.getWidth(),height=image.getHeight();
+        const dx=(bounds[2]-bounds[0])/width,dy=(bounds[3]-bounds[1])/height;
+        if(!Number.isFinite(dx)||!Number.isFinite(dy)||dx<=0||dy<=0||width<1000||height<1000)throw Error("GeoTIFF DEM inválido");
+        const left=Math.max(0,Math.floor((bbox[0]-bounds[0])/dx)-2),right=Math.min(width,Math.ceil((bbox[2]-bounds[0])/dx)+2);
+        const top=Math.max(0,Math.floor((bounds[3]-bbox[3])/dy)-2),bottom=Math.min(height,Math.ceil((bounds[3]-bbox[1])/dy)+2);
+        if(right>left&&bottom>top){
+          const data=await image.readRasters({window:[left,top,right,bottom],samples:[0],interleave:true,signal});
+          const nodata=image.getGDALNoData?.(),pixelOffset=image.pixelIsArea?.()===false?0:.5;
+          local.set(west+"/"+south,{data,bounds,dx,dy,width,height,left,top,right,bottom,nodata,pixelOffset});
+        }
+      }finally{await tiff.close?.();}
+      progress("Cargando elevación Copernicus GLO-30 · "+(++done)+"/"+cells.length+"…");
+    }
+    function elevation(lon,lat){
+      const t=local.get(Math.floor(lon)+"/"+Math.floor(lat));if(!t)return NaN;
+      // Respetar RasterPixelIsArea o RasterPixelIsPoint del GeoTIFF.
+      const x=Math.max(0,Math.min(t.width-1,(lon-t.bounds[0])/t.dx-t.pixelOffset)),y=Math.max(0,Math.min(t.height-1,(t.bounds[3]-lat)/t.dy-t.pixelOffset));
+      const ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
+      function at(a,b){
+        a=Math.min(t.width-1,a);b=Math.min(t.height-1,b);
+        if(a<t.left||a>=t.right||b<t.top||b>=t.bottom)return NaN;
+        const n=t.data[(b-t.top)*(t.right-t.left)+a-t.left];
+        return Number.isFinite(n)&&n!==t.nodata&&n>-1000&&n<10000?n:NaN;
+      }
+      return (1-v)*((1-u)*at(ix,iy)+u*at(ix+1,iy))+v*((1-u)*at(ix,iy+1)+u*at(ix+1,iy+1));
+    }
+    return {elevation,count:cells.length,source:COP_SOURCE,credit:COP_CREDIT};
+  }
+  async function autoSampler(bbox,{signal,progress=()=>{},fuente="auto"}={}){
+    if(fuente!=="srtm"){
+      try{return await createCopernicusSampler(bbox,{signal,progress});}
+      catch(e){abort(signal);if(fuente==="copernicus")throw Error("No se pudo usar Copernicus GLO-30: "+e.message+". Puedes seleccionar SRTM.");progress("Copernicus no respondió; utilizando SRTM de respaldo…");}
+    }
+    const s=await createSampler(bbox,{signal,progress});
+    return {...s,respaldo:fuente==="auto"};
   }
   function scanMask(mp,x0,y0,step,nx,ny){
     const inside=new Uint8Array(nx*ny),edges=[];
@@ -113,16 +167,18 @@
     if(!out.length)throw Error("No pudo vectorizarse el contorno de relieve.");
     return out;
   }
-  async function generar(geometry,{lado="left",invertir=false,distancia=2500,pendiente=15,altura=15,continuidad="normal",detalle="auto"}={},opts={}){
-    const {signal,progress=()=>{},samplerFactory=createSampler}=opts;
+  async function generar(geometry,{lado="left",invertir=false,distancia=2500,pendiente=15,altura=15,continuidad="normal",detalle="auto",anchoValle=100,fuente="auto"}={},opts={}){
+    const {signal,progress=()=>{},samplerFactory=autoSampler}=opts;
     const j=root.jsts,G=root.SuelosGeometria,C=root.SuelosCanal,pc=root.polygonClipping,proj=root.proj4;
     if(!j?.operation?.polygonize||!j?.index?.strtree||!C||!G||!pc||!proj)throw Error("No se cargaron las bibliotecas geométricas.");
     if(!Number.isFinite(distancia)||distancia<100||distancia>10000)throw Error("Alcance de búsqueda: entre 100 y 10.000 m.");
     if(!Number.isFinite(pendiente)||pendiente<2||pendiente>80)throw Error("Pendiente máxima: entre 2 y 80 %.");
     if(!Number.isFinite(altura)||altura<0||altura>200)throw Error("Altura máxima sobre el canal: entre 0 y 200 m.");
-    if(!["estricto","normal"].includes(continuidad))throw Error("Selecciona un criterio de continuidad.");
+    if(!["estricto","normal","pie"].includes(continuidad))throw Error("Selecciona un criterio de continuidad.");
     if(!["auto","30"].includes(detalle))throw Error("Selecciona una resolución de cálculo.");
-    const normal=continuidad==="normal", wanted=lado==="left"?1:-1;
+    if(!["auto","copernicus","srtm"].includes(fuente))throw Error("Fuente de elevación inválida.");
+    if(!Number.isFinite(anchoValle)||anchoValle<40||anchoValle>300)throw Error("Anchura de valle: entre 40 y 300 m.");
+    const pie=continuidad==="pie", normal=continuidad!=="estricto", wanted=lado==="left"?1:-1;
     abort(signal);
     const corridor=C.franja(geometry,{lado,invertir,ancho:distancia});
     const crs="+proj=utm +zone="+corridor.zone+" +south +datum=WGS84 +units=m +no_defs";
@@ -170,10 +226,11 @@
       }
       return best;
     }
-    const corners=[[x0-step*2,y0-step*2],[x0+(nx+2)*step,y0-step*2],[x0-step*2,y0+(ny+2)*step],[x0+(nx+2)*step,y0+(ny+2)*step]].map(unproject);
+    const macroR=pie?Math.max(2,Math.round(Math.max(80,anchoValle*.8)/step)):1,pad=macroR+2;
+    const corners=[[x0-step*pad,y0-step*pad],[x0+(nx+pad)*step,y0-step*pad],[x0-step*pad,y0+(ny+pad)*step],[x0+(nx+pad)*step,y0+(ny+pad)*step]].map(unproject);
     for(const line of C.lineas(corridor.eje))for(const p of line)corners.push(p);
     const demBox=[Math.min(...corners.map(p=>p[0])),Math.min(...corners.map(p=>p[1])),Math.max(...corners.map(p=>p[0])),Math.max(...corners.map(p=>p[1]))];
-    const sampler=await samplerFactory(demBox,{signal,progress});abort(signal);
+    const sampler=await samplerFactory(demBox,{signal,progress,fuente});abort(signal);
     const elevation=(x,y)=>{const p=unproject([x,y]);return sampler.elevation(p[0],p[1]);};
     // Perfil de cota a intervalos regulares del canal, independiente de la
     // densidad de vértices del KMZ; mediana de tres muestras en modo normal.
@@ -196,14 +253,14 @@
       if(t<1e-8)return p.z[i];if(t>1-1e-8)return p.z[i+1];
       return p.z[i]*(1-t)+p.z[i+1]*t;
     }
-    const stride=nx+2,z=new Float32Array((nx+2)*(ny+2));
-    for(let k=-1;k<=ny;k++){
+    const stride=nx+2*pad,z=new Float32Array(stride*(ny+2*pad));
+    for(let k=-pad;k<ny+pad;k++){
       abort(signal);
-      for(let i=-1;i<=nx;i++)z[(k+1)*stride+i+1]=elevation(x0+(i+.5)*step,y0+(k+.5)*step);
+      for(let i=-pad;i<nx+pad;i++)z[(k+pad)*stride+i+pad]=elevation(x0+(i+.5)*step,y0+(k+.5)*step);
       if(k%24===0){progress("Muestreando cotas · "+Math.max(0,k)+"/"+ny+" filas…");await breathe();}
     }
-    const inside=scanMask(mp,x0,y0,step,nx,ny),eligible=new Uint8Array(N),chosen=new Uint8Array(N),repair=new Uint8Array(N),edge=new Uint8Array(N),queue=new Int32Array(N),distances=new Float32Array(N),centerZ=new Float32Array(N);
-    let tail=0,head=0,missing=0,seedCount=0,validCount=0,wrongSide=0,steep=0,high=0,maxReach=0,nearLimit=0,filled=0,edgeCells=0;
+    const inside=scanMask(mp,x0,y0,step,nx,ny),eligible=new Uint8Array(N),chosen=new Uint8Array(N),repair=new Uint8Array(N),holeOK=new Uint8Array(N),edge=new Uint8Array(N),queue=new Int32Array(N),distances=new Float32Array(N),centerZ=new Float32Array(N);
+    let tail=0,head=0,missing=0,seedCount=0,validCount=0,wrongSide=0,steep=0,high=0,maxReach=0,nearLimit=0,filled=0,edgeCells=0,macroRejected=0,ravines=0,filtered=0;
     const maxGrade=normal?pendiente*1.35:pendiente*1.10;
     for(let k=0;k<ny;k++){
       abort(signal);
@@ -215,7 +272,7 @@
           let near=false;for(let dy=-1;dy<=1&&!near;dy++)for(let dx=-1;dx<=1;dx++)if(i+dx>=0&&i+dx<nx&&k+dy>=0&&k+dy<ny&&inside[(k+dy)*nx+i+dx]){near=true;break;}
           if(!near)continue;
         }
-        const center=(k+1)*stride+i+1,zz=z[center];centerZ[idx]=zz;
+        const center=(k+pad)*stride+i+pad,zz=z[center];centerZ[idx]=zz;
         const n=[z[center-stride-1],z[center-stride],z[center-stride+1],z[center-1],zz,z[center+1],z[center+stride-1],z[center+stride],z[center+stride+1]];
         if(!n.every(Number.isFinite)){if(inside[idx])missing++;continue;}
         const h=nearest(x,y);if(!h)continue;
@@ -231,13 +288,30 @@
         if(inside[idx]&&h.signed < -1e-5){wrongSide++;continue;}
         if(height>altura){if(inside[idx])high++;continue;}
         distances[idx]=d;
+        // Pie de monte multiescala. Una pendiente sostenida se distingue de
+        // un pequeño desnivel; dos flancos elevados opuestos indican una
+        // quebrada encajada, no una planicie. Se respeta la celda del canal.
+        if(pie&&inside[idx]&&!near){
+          const R=macroR,r=R*step, pairs=[[R,0],[0,R],[R,R],[R,-R]];
+          let broad=0,incised=false;
+          for(const [a,b] of pairs){
+            const up=z[center+a+b*stride],down=z[center-a-b*stride],length=step*Math.hypot(a,b);
+            if(!Number.isFinite(up)||!Number.isFinite(down))continue;
+            broad=Math.max(broad,100*Math.abs(up-down)/(2*length));
+            const wall=Math.max(8,pendiente*length/100*.8);
+            if(up-zz>wall&&down-zz>wall)incised=true;
+          }
+          if(incised){ravines++;continue;}
+          if(slope>pendiente*.55&&broad>pendiente*1.15){macroRejected++;continue;}
+        }
+        if(pie&&inside[idx]&&slope<=Math.max(30,pendiente*1.8))holeOK[idx]=1;
         const bankLimit=normal?Math.max(pendiente,Math.min(35,pendiente*1.6)):pendiente;
         if(!inside[idx]){if(slope<=bankLimit)edge[idx]=1;continue;}
         if(slope>(near?bankLimit:pendiente)){
           steep++;
           // En modo normal solo pequeños huecos INTERIORES y con cota válida
           // podrían repararse. Nunca se usa esa tolerancia para abrir pasos.
-          if(normal&&slope<=pendiente*1.2)repair[idx]=1;
+          if(normal&&slope<=pendiente*(pie?1.35:1.2))repair[idx]=1;
           continue;
         }
         eligible[idx]=1;
@@ -278,8 +352,77 @@
             if(!seen[q]){seen[q]=1;group.push(q);}
           });
         }
-        if(enclosed&&group.length<=4)for(const v of group){chosen[v]=1;filled++;}
+        if(enclosed&&group.length<=(pie?Math.max(4,Math.floor(5000/(step*step))):4))for(const v of group){chosen[v]=1;filled++;}
       }
+    }
+    if(pie){
+      progress("Separando planicie, pie de monte y quebradas estrechas…");await breathe();abort(signal);
+      const old=chosen.slice(),clearance=new Float32Array(N),diag=Math.SQRT2;
+      // Distancia al terreno rechazado dentro de la zona de análisis.
+      // Fuera de la franja no es montaña: evita encoger el eje o los extremos.
+      for(let i=0;i<N;i++)clearance[i]=inside[i]&&!old[i]?0:1e6;
+      for(let y=0;y<ny;y++)for(let x=0;x<nx;x++){
+        const i=y*nx+x; let d=clearance[i];
+        if(x)d=Math.min(d,clearance[i-1]+1);
+        if(y){d=Math.min(d,clearance[i-nx]+1);if(x)d=Math.min(d,clearance[i-nx-1]+diag);if(x+1<nx)d=Math.min(d,clearance[i-nx+1]+diag);}
+        clearance[i]=d;
+      }
+      for(let y=ny-1;y>=0;y--)for(let x=nx-1;x>=0;x--){
+        const i=y*nx+x;let d=clearance[i];
+        if(x+1<nx)d=Math.min(d,clearance[i+1]+1);
+        if(y+1<ny){d=Math.min(d,clearance[i+nx]+1);if(x)d=Math.min(d,clearance[i+nx-1]+diag);if(x+1<nx)d=Math.min(d,clearance[i+nx+1]+diag);}
+        clearance[i]=d;
+      }
+      const radius=Math.max(1,anchoValle/(2*step)),core=new Uint8Array(N),seen=new Uint8Array(N);
+      for(let i=0;i<N;i++)if(old[i]&&clearance[i]>=radius)core[i]=1;
+      // Solo los núcleos amplios cercanos al canal son origen de expansión.
+      // Así una garganta estrecha no comunica una planicie lejana artificialmente.
+      const retained=new Uint8Array(N);let totalCore=0;
+      for(let i=0;i<N;i++)if(core[i]&&!seen[i]){
+        let qh=0,qt=1,contact=false;queue[0]=i;seen[i]=1;
+        while(qh<qt){const v=queue[qh++];if(distances[v]<=(radius+1.5)*step)contact=true;
+          neighbors(v,q=>{if(core[q]&&!seen[q]){seen[q]=1;queue[qt++]=q;}});
+        }
+        if(contact)for(let k=0;k<qt;k++){retained[queue[k]]=1;totalCore++;}
+      }
+      if(!totalCore)throw Error("No hay una planicie suficientemente ancha conectada al canal. Reduce la anchura mínima o prueba Valle continuo.");
+      // Restaurar bordes solo dentro del terreno originalmente admitido;
+      // una dilatación limitada por distancia no vuelve a crear las quebradas.
+      const reach=new Int32Array(N);reach.fill(-1);let qh=0,qt=0;
+      for(let i=0;i<N;i++)if(retained[i]){queue[qt++]=i;reach[i]=0;}
+      const restore=Math.ceil(radius)+1;
+      while(qh<qt){const v=queue[qh++];if(reach[v]>=restore)continue;
+        neighbors(v,q=>{if(old[q]&&reach[q]<0&&Math.abs(centerZ[q]-centerZ[v])*100/step<=maxGrade){reach[q]=reach[v]+1;queue[qt++]=q;}});
+      }
+      tail=0;filled=0;
+      for(let i=0;i<N;i++){chosen[i]=reach[i]>=0?1:0;if(chosen[i]){tail++;if(repair[i])filled++;}else if(old[i])filtered++;}
+      // Huecos interiores: una irregularidad pequeña en medio de una
+      // planicie no es por sí sola una montaña. Conservar desniveles reales,
+      // celdas sin datos, cotas no regables y cualquier abertura al exterior.
+      const seenHoles=new Uint8Array(N),limit=Math.max(1,Math.floor(10000/(step*step)));
+      for(let i=0;i<N;i++)if(inside[i]&&!chosen[i]&&!seenHoles[i]){
+        let qh=0,qt=1,closed=true,ok=true,lo=Infinity,hi=-Infinity,edgeLo=Infinity,edgeHi=-Infinity;
+        queue[0]=i;seenHoles[i]=1;
+        while(qh<qt){
+          const v=queue[qh++],x=v%nx,y=Math.floor(v/nx);
+          if(!holeOK[v])ok=false;
+          lo=Math.min(lo,centerZ[v]);hi=Math.max(hi,centerZ[v]);
+          if(!x||x===nx-1||!y||y===ny-1)closed=false;
+          neighbors(v,q=>{
+            if(chosen[q]){edgeLo=Math.min(edgeLo,centerZ[q]);edgeHi=Math.max(edgeHi,centerZ[q]);return;}
+            if(!inside[q]){closed=false;return;}
+            if(!seenHoles[q]){seenHoles[q]=1;queue[qt++]=q;}
+          });
+        }
+        if(closed&&ok&&qt<=limit&&Number.isFinite(edgeLo)&&hi<=edgeHi+5&&lo>=edgeLo-5&&hi-lo<=15){
+          for(let k=0;k<qt;k++)chosen[queue[k]]=1;
+          filled+=qt;tail+=qt;
+        }
+      }
+      filtered=0;for(let i=0;i<N;i++)if(old[i]&&!chosen[i])filtered++;
+      // tail cuenta toda la selección incluida la reparación; el balance
+      // posterior contabiliza las celdas reparadas solamente una vez.
+      tail-=filled;
     }
     for(let i=0;i<N;i++)if(chosen[i]){
       maxReach=Math.max(maxReach,distances[i]);
@@ -301,6 +444,18 @@
     }catch(e){raw=runsToPolygons(output,nx,ny,x0,y0,step,pc);}
     if(Math.abs(G.area(raw)-expectedArea)>.05)throw Error("No se pudo verificar el balance del contorno de relieve.");
     let clipped;
+    // Generalización visual conservadora: no añade superficie y no cambia
+    // el lado del canal. Solo se utiliza si el área cambia menos de 0,5%.
+    let simplification=0;
+    if(pie&&j.simplify?.TopologyPreservingSimplifier){
+      try{
+        const read=new j.io.GeoJSONReader(),write=new j.io.GeoJSONWriter();
+        const simplified=G.multi(write.write(j.simplify.TopologyPreservingSimplifier.simplify(read.read(geom(raw)),step*.6)));
+        const conservative=pc.intersection(raw,simplified);
+        const removed=G.area(raw)-G.area(conservative);
+        if(conservative.length&&removed>=0&&removed<=Math.max(.01,expectedArea*.005)){raw=conservative;simplification=removed;}
+      }catch(e){/* no sustituir un contorno raster válido por uno inválido */}
+    }
     // El resultado se intersecta con el corredor exacto en todos los casos.
     try{clipped=pc.intersection(raw,mp);}
     catch(e){
@@ -311,8 +466,8 @@
     if(!Number.isFinite(m2)||m2<.01)throw Error("El relieve no produjo una superficie medible del lado elegido.");
     if(m2>corridor.m2+Math.max(.1,corridor.m2*1e-7))throw Error("El límite automático excede el corredor de búsqueda.");
     return {...corridor,geometry:geom(map(clipped,unproject)),limite:corridor.geometry,m2,modo:"relieve",ancho:null,
-      areaOriginal:corridor.m2,otherArea:Math.max(0,corridor.m2-m2),relieve:{version:VERSION,fuente:SOURCE,paso_m:step,distancia_max_m:distancia,pendiente_max_pct:pendiente,cota_max_sobre_canal_m:altura,continuidad,detalle,teselas:sampler.count??null,celdas:tail+filled,sin_datos:missing,
-        celdas_ladera:steep,celdas_cota:high,celdas_lado_opuesto:wrongSide,celdas_reparadas:filled,celdas_borde:edgeCells,alcance_observado_m:maxReach,alcanza_limite:nearLimit>0,partes:clipped.length}};
+      areaOriginal:corridor.m2,otherArea:Math.max(0,corridor.m2-m2),relieve:{version:VERSION,fuente:sampler.source||SOURCE,atribucion:sampler.credit||null,respaldo:Boolean(sampler.respaldo),paso_m:step,distancia_max_m:distancia,pendiente_max_pct:pendiente,cota_max_sobre_canal_m:altura,continuidad,detalle,teselas:sampler.count??null,celdas:tail+filled,sin_datos:missing,
+        ancho_valle_m:pie?anchoValle:null,celdas_pie_monte:macroRejected,celdas_quebradas:ravines,celdas_filtro_anchura:filtered,ajuste_contorno_m2:simplification,celdas_ladera:steep,celdas_cota:high,celdas_lado_opuesto:wrongSide,celdas_reparadas:filled,celdas_borde:edgeCells,alcance_observado_m:maxReach,alcanza_limite:nearLimit>0,partes:clipped.length}};
   }
-  root.SuelosRelieve={generar,createSampler,pixels,source:SOURCE};
+  root.SuelosRelieve={generar,createSampler,createCopernicusSampler,pixels,source:SOURCE};
 })(window);

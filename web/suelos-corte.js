@@ -16,7 +16,7 @@
   const modo=$("#corteModoCanal"), limite=$("#corteLimite"), etiquetas=$("#corteEtiquetas");
   const distancia=$("#corteRelieveDistancia"),pendiente=$("#corteRelievePendiente"),altura=$("#corteRelieveAltura"),
     generarRelieve=$("#corteGenerarRelieve"),guardarRelieve=$("#corteGuardarRelieve"),
-    continuidad=$("#corteRelieveContinuidad"),detalle=$("#corteRelieveDetalle"),mostrarAlcance=$("#corteRelieveMostrarAlcance");
+    continuidad=$("#corteRelieveContinuidad"),detalle=$("#corteRelieveDetalle"),mostrarAlcance=$("#corteRelieveMostrarAlcance"),anchuraValle=$("#corteRelieveAnchura"),fuenteRelieve=$("#corteRelieveFuente");
   const fmtM=new Intl.NumberFormat("es-CL",{maximumFractionDigits:2});
   const say=t=>estado.textContent=t;
   function opt(select,value,label) {
@@ -29,14 +29,14 @@
   function requiereLimite(){return current()?.tipoGeom==="linea"&&modo.value==="area";}
   function limitSignature(){return requiereLimite()?currentLimit()?.id+"|"+signature(currentLimit()):null;}
   const signature=s=>s?JSON.stringify(s.f.geometry):null;
-  function busy(si){calcular.disabled=si||!current()||(requiereLimite()&&!currentLimit());cancelar.hidden=!si;origen.disabled=si;region.disabled=si;lado.disabled=si;ancho.disabled=si;invertir.disabled=si;modo.disabled=si;limite.disabled=si;distancia.disabled=pendiente.disabled=altura.disabled=continuidad.disabled=detalle.disabled=si;generarRelieve.disabled=si||!current();guardarRelieve.disabled=si||!relieveGuardable();}
+  function busy(si){calcular.disabled=si||!current()||(requiereLimite()&&!currentLimit());cancelar.hidden=!si;origen.disabled=si;region.disabled=si;lado.disabled=si;ancho.disabled=si;invertir.disabled=si;modo.disabled=si;limite.disabled=si;distancia.disabled=pendiente.disabled=altura.disabled=continuidad.disabled=detalle.disabled=anchuraValle.disabled=fuenteRelieve.disabled=si;generarRelieve.disabled=si||!current();guardarRelieve.disabled=si||!relieveGuardable();}
   function clearPreview(){if(preview){mapa.removeLayer(preview);preview=null;}}
   function reset(){
     if(job){job.controller.abort();job=null;}
     clearPreview();res=null;selected.clear();resultado.hidden=true;busy(false);
   }
   function clearGuide(){if(guide){mapa.removeLayer(guide);guide=null;}}
-  function settingsCanal(){return {lado:lado.value,ancho:Number(ancho.value),invertir:invertir.checked,distancia:Number(distancia.value),pendiente:Number(pendiente.value),altura:Number(altura.value),continuidad:continuidad.value,detalle:detalle.value};}
+  function settingsCanal(){return {lado:lado.value,ancho:Number(ancho.value),invertir:invertir.checked,distancia:Number(distancia.value),pendiente:Number(pendiente.value),altura:Number(altura.value),continuidad:continuidad.value,detalle:detalle.value,anchoValle:Number(anchuraValle.value),fuente:fuenteRelieve.value};}
   function keyCanal(source=current()){
     return source?.id+"|"+signature(source)+"|"+modo.value+"|"+limitSignature()+"|"+JSON.stringify(settingsCanal());
   }
@@ -55,12 +55,17 @@
     canalPanel.hidden=current()?.tipoGeom!=="linea";
     clearGuide();
     $("#corteLimiteWrap").hidden=modo.value!=="area";$("#corteAnchoWrap").hidden=modo.value!=="franja";$("#corteRelieveWrap").hidden=modo.value!=="relieve";
+    $("#corteRelieveAnchuraWrap").hidden=continuidad.value!=="pie";
+    $("#corteCopernicusCredito").hidden=true;
     guardarRelieve.disabled=Boolean(job)||!relieveGuardable();
     if(canalPanel.hidden){canalCache=null;return;}
     try{
       const c=canalActual();
+      $("#corteCopernicusCredito").hidden=!c.relieve?.atribucion;
       $("#corteCanalInfo").textContent="Longitud: "+fmtM.format(c.longitud)+" m · "+c.partes.length+" tramo(s) · "+(c.modo==="relieve"?"Área estimada por relieve: ":c.modo==="area"?"Área conservada: ":"Franja: ")+fmt.format(c.m2/10000)+" ha · UTM "+c.zone+"S"+(c.modo==="area"?" · Límite original: "+fmt.format(c.areaOriginal/10000)+" ha · Lado descartado: "+fmt.format(c.otherArea/10000)+" ha"+(c.without>.01?" · No colindante: "+fmt.format(c.without/10000)+" ha":""):"")+(c.modo==="relieve"?" · Malla: "+c.relieve.paso_m+" m · Alcance: "+fmtM.format(c.relieve.distancia_max_m)+" m · Excluida del corredor: "+fmt.format(c.otherArea/10000)+" ha"+(c.relieve.sin_datos?" · "+c.relieve.sin_datos+" celdas sin datos excluidas":"")+
         " · "+c.relieve.partes+" parte(s) · "+c.relieve.celdas_reparadas+" celdas corregidas"+
+        " · DEM: "+(c.relieve.fuente.includes("Copernicus")?"Copernicus GLO-30":"SRTM")+(c.relieve.respaldo?" (respaldo)":"")+
+        (c.relieve.continuidad==="pie"?" · Pie de monte: "+fmtM.format(c.relieve.ancho_valle_m)+" m · "+(c.relieve.celdas_pie_monte+c.relieve.celdas_quebradas+c.relieve.celdas_filtro_anchura)+" celdas excluidas por relieve amplio":"")+
         (c.relieve.alcanza_limite?" · ⚠ La superficie toca el alcance máximo; amplíalo si falta valle.":" · No alcanza el límite máximo."):"");
       $("#corteCentrarCanal").disabled=false;
       if(!mostrarGuia.checked)return;
@@ -78,7 +83,7 @@
       guide.addTo(mapa);
     }catch(e){$("#corteCanalInfo").textContent=e.message;$("#corteCentrarCanal").disabled=true;}
   }
-  for(const control of [lado,ancho,invertir,modo,limite,distancia,pendiente,altura,continuidad,detalle])control.onchange=()=>{reset();canalCache=null;syncCanal();say("Recorte modificado. Pulsa Intersectar o delimita nuevamente para recalcular.");};
+  for(const control of [lado,ancho,invertir,modo,limite,distancia,pendiente,altura,continuidad,detalle,anchuraValle,fuenteRelieve])control.onchange=()=>{reset();canalCache=null;syncCanal();say("Recorte modificado. Pulsa Intersectar o delimita nuevamente para recalcular.");};
   mostrarGuia.onchange=mostrarAlcance.onchange=syncCanal;
   $("#corteCentrarCanal").onclick=()=>{try{const c=canalActual();if(!c)return;const b=L.geoJSON(c.geometry).getBounds();if(b.isValid())mapa.fitBounds(b,{...P.paddingVista(),maxZoom:18});}catch(e){say(e.message);}};
   function refresh(){
@@ -184,7 +189,7 @@
       const data=G.analizar(g,fs,{nombre,zone:canal?.zone});
       if(job!==activeJob)return;
       const metaCanal=canal?{canal_modo:canal.modo==="relieve"?"Área de riego automática · relieve":canal.modo==="area"?"Área de riego":"Franja lateral",canal_lado:canal.lado==="left"?"Izquierda":"Derecha",canal_ancho_m:canal.ancho??null,canal_sentido_invertido:canal.invertir,canal_longitud_m:canal.longitud,canal_tramos:canal.partes.length,
-        ...(canal.modo==="area"?{limite_nombre:currentLimit()?.nombre||"Límite",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,no_colindante_ha:canal.without/10000}:{} ),...(canal.modo==="relieve"?{limite_nombre:"Relieve estimado",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,relieve_fuente:canal.relieve.fuente,relieve_paso_m:canal.relieve.paso_m,relieve_distancia_max_m:canal.relieve.distancia_max_m,relieve_pendiente_max_pct:canal.relieve.pendiente_max_pct,relieve_altura_max_m:canal.relieve.cota_max_sobre_canal_m,relieve_celdas_sin_datos:canal.relieve.sin_datos,relieve_version:canal.relieve.version,relieve_continuidad:canal.relieve.continuidad,relieve_celdas_reparadas:canal.relieve.celdas_reparadas,relieve_celdas_ladera:canal.relieve.celdas_ladera,relieve_celdas_cota:canal.relieve.celdas_cota,relieve_alcanza_limite:canal.relieve.alcanza_limite,relieve_partes:canal.relieve.partes}:{} )}:null;
+        ...(canal.modo==="area"?{limite_nombre:currentLimit()?.nombre||"Límite",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,no_colindante_ha:canal.without/10000}:{} ),...(canal.modo==="relieve"?{limite_nombre:"Relieve estimado",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,relieve_fuente:canal.relieve.fuente,relieve_atribucion:canal.relieve.atribucion,relieve_paso_m:canal.relieve.paso_m,relieve_distancia_max_m:canal.relieve.distancia_max_m,relieve_pendiente_max_pct:canal.relieve.pendiente_max_pct,relieve_altura_max_m:canal.relieve.cota_max_sobre_canal_m,relieve_celdas_sin_datos:canal.relieve.sin_datos,relieve_version:canal.relieve.version,relieve_continuidad:canal.relieve.continuidad,relieve_celdas_reparadas:canal.relieve.celdas_reparadas,relieve_celdas_ladera:canal.relieve.celdas_ladera,relieve_celdas_cota:canal.relieve.celdas_cota,relieve_alcanza_limite:canal.relieve.alcanza_limite,relieve_partes:canal.relieve.partes,relieve_anchura_valle_m:canal.relieve.ancho_valle_m,relieve_celdas_pie_monte:canal.relieve.celdas_pie_monte,relieve_celdas_quebradas:canal.relieve.celdas_quebradas,relieve_celdas_filtro_anchura:canal.relieve.celdas_filtro_anchura,relieve_respaldo:canal.relieve.respaldo,relieve_ajuste_contorno_m2:canal.relieve.ajuste_contorno_m2}:{} )}:null;
       data.rows.forEach(row=>{row.feature.properties.color_ciren=(["area","relieve"].includes(canal?.modo)?coloresRiego:colors).get(row.clase);if(metaCanal)Object.assign(row.feature.properties,metaCanal);});
       res={...data,nombre,canal:metaCanal,geometriaAnalizada:g,sourceId:activeJob.sourceId,signature:activeJob.signature,limitSignature:activeJob.limitSignature,
         ejeCanal:canal?.eje,cobertura:regionValue==="all"?"Todas las capas regionales":S.regiones[+regionValue].join(" · ")};
@@ -274,8 +279,8 @@
     if(!res)return;
     const num=n=>n.toFixed(6).replace(".",",");
     const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-    const canalCols=res.canal?[res.canal.canal_modo,res.canal.canal_lado,res.canal.canal_ancho_m===null?"":num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos,res.canal.limite_nombre??"",res.canal.limite_area_ha===undefined?"":num(res.canal.limite_area_ha),res.canal.lado_descartado_ha===undefined?"":num(res.canal.lado_descartado_ha),res.canal.no_colindante_ha===undefined?"":num(res.canal.no_colindante_ha),res.canal.relieve_fuente??"",res.canal.relieve_paso_m??"",res.canal.relieve_distancia_max_m??"",res.canal.relieve_pendiente_max_pct??"",res.canal.relieve_altura_max_m??"",res.canal.relieve_celdas_sin_datos??"",res.canal.relieve_version??"",res.canal.relieve_continuidad??"",res.canal.relieve_celdas_reparadas??"",res.canal.relieve_celdas_ladera??"",res.canal.relieve_celdas_cota??"",res.canal.relieve_alcanza_limite===undefined?"":res.canal.relieve_alcanza_limite?"Sí":"No",res.canal.relieve_partes??""]:[];
-    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN","Ajuste precisión UTM m",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha","Fuente relieve","Malla relieve m","Alcance relieve m","Pendiente máxima %","Altura máxima sobre eje m","Celdas sin datos","Versión relieve","Criterio continuidad","Celdas reparadas","Celdas ladera","Celdas cota","Toca alcance","Partes límite"]:[])],
+    const canalCols=res.canal?[res.canal.canal_modo,res.canal.canal_lado,res.canal.canal_ancho_m===null?"":num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos,res.canal.limite_nombre??"",res.canal.limite_area_ha===undefined?"":num(res.canal.limite_area_ha),res.canal.lado_descartado_ha===undefined?"":num(res.canal.lado_descartado_ha),res.canal.no_colindante_ha===undefined?"":num(res.canal.no_colindante_ha),res.canal.relieve_fuente??"",res.canal.relieve_paso_m??"",res.canal.relieve_distancia_max_m??"",res.canal.relieve_pendiente_max_pct??"",res.canal.relieve_altura_max_m??"",res.canal.relieve_celdas_sin_datos??"",res.canal.relieve_version??"",res.canal.relieve_continuidad??"",res.canal.relieve_celdas_reparadas??"",res.canal.relieve_celdas_ladera??"",res.canal.relieve_celdas_cota??"",res.canal.relieve_alcanza_limite===undefined?"":res.canal.relieve_alcanza_limite?"Sí":"No",res.canal.relieve_partes??"",res.canal.relieve_anchura_valle_m??"",res.canal.relieve_celdas_pie_monte??"",res.canal.relieve_celdas_quebradas??"",res.canal.relieve_celdas_filtro_anchura??"",res.canal.relieve_respaldo===undefined?"":res.canal.relieve_respaldo?"Sí":"No",res.canal.relieve_ajuste_contorno_m2??"",res.canal.relieve_atribucion??""]:[];
+    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN","Ajuste precisión UTM m",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha","Fuente relieve","Malla relieve m","Alcance relieve m","Pendiente máxima %","Altura máxima sobre eje m","Celdas sin datos","Versión relieve","Criterio continuidad","Celdas reparadas","Celdas ladera","Celdas cota","Toca alcance","Partes límite","Anchura valle m","Celdas pie de monte","Celdas quebradas","Celdas filtro anchura","DEM de respaldo","Ajuste contorno m²","Atribución DEM"]:[])],
       ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren,num(res.precisionM),...canalCols]),
       [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura,num(res.precisionM),...canalCols]];
     download("superficies-suelos-"+filename()+".csv","\uFEFF"+lines.map(r=>r.map(q).join(";")).join("\r\n"),"text/csv;charset=utf-8");
@@ -295,7 +300,7 @@
       await window.PredialPrint.open({title:"Área de riego · "+res.nombre,paper:$("#utmPrintPaper").value||"A4",epsg:res.epsg,items,focusPoints,detailIndex:-1,sat:true,grid:true,riego:{
         rows:list.map(r=>({clase:r.clase,ha:r.ha,color:r.feature.properties.color_ciren})),
         selected:list.reduce((s,r)=>s+r.ha,0),total:res.total/10000,regable:list.filter(r=>["I","II","III","IV"].includes(r.clase)).reduce((s,r)=>s+r.ha,0),
-        lado:res.canal?.canal_lado,cobertura:res.cobertura,terreno:res.canal?.relieve_fuente?res.canal.relieve_fuente+" · Malla "+res.canal.relieve_paso_m+" m · Pendiente "+res.canal.relieve_pendiente_max_pct+" % · Altura "+res.canal.relieve_altura_max_m+" m · Alcance "+res.canal.relieve_distancia_max_m+" m · "+(res.canal.relieve_continuidad==="estricto"?"Estricto":"Valle continuo")+(res.canal.relieve_alcanza_limite?" · Toca alcance máximo":""):null}});
+        lado:res.canal?.canal_lado,cobertura:res.cobertura,terreno:res.canal?.relieve_fuente?res.canal.relieve_fuente+" · Malla "+res.canal.relieve_paso_m+" m · Pendiente "+res.canal.relieve_pendiente_max_pct+" % · Altura "+res.canal.relieve_altura_max_m+" m · Alcance "+res.canal.relieve_distancia_max_m+" m · "+(res.canal.relieve_continuidad==="pie"?"Pie de monte "+res.canal.relieve_anchura_valle_m+" m":res.canal.relieve_continuidad==="estricto"?"Estricto":"Valle continuo")+(res.canal.relieve_alcanza_limite?" · Toca alcance máximo":"")+(res.canal.relieve_atribucion?" · "+res.canal.relieve_atribucion:""):null}});
     }catch(e){say("No se pudo preparar el plano: "+e.message);}
   };
   guardar.onclick=()=>{
