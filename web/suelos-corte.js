@@ -1,8 +1,8 @@
 /* Cortador de polígonos por capacidad de uso de suelo CIREN. */
 (() => {
   "use strict";
-  const P=window.Predial, S=window.SuelosCiren, G=window.SuelosGeometria;
-  if(!P||!S||!G)return;
+  const P=window.Predial, S=window.SuelosCiren, G=window.SuelosGeometria, C=window.SuelosCanal;
+  if(!P||!S||!G||!C)return;
   const {mapa,$}=P, panel=$("#corteSuelos"), abrirBtn=$("#btnCorteSuelos"),
     origen=$("#corteOrigen"), region=$("#corteRegion"), estado=$("#corteEstado"),
     calcular=$("#corteCalcular"), cancelar=$("#corteCancelar"), resultado=$("#corteResultado"),
@@ -10,7 +10,9 @@
   const colors=new Map([...S.clases,["Sin clase","#9e9e9e"],["Solape de clases","#fa4bff"],["Sin cobertura","#c1c1c1"]]);
   const fmt=new Intl.NumberFormat("es-CL",{minimumFractionDigits:4,maximumFractionDigits:4});
   const pct=new Intl.NumberFormat("es-CL",{minimumFractionDigits:2,maximumFractionDigits:2});
-  let sources=[], job=null, res=null, selected=new Set(), preview=null;
+  let sources=[], job=null, res=null, selected=new Set(), preview=null, guide=null, canalCache=null;
+  const canalPanel=$("#corteCanal"), lado=$("#corteLado"), ancho=$("#corteAncho"), invertir=$("#corteInvertir"), mostrarGuia=$("#corteGuia");
+  const fmtM=new Intl.NumberFormat("es-CL",{maximumFractionDigits:2});
   const say=t=>estado.textContent=t;
   function opt(select,value,label) {
     const o=document.createElement("option");o.value=value;o.textContent=label;select.append(o);
@@ -19,28 +21,68 @@
   S.regiones.forEach(([n,y],id)=>opt(region,String(id),n+" · "+y));
   function current(){return sources.find(s=>s.id===origen.value);}
   const signature=s=>s?JSON.stringify(s.f.geometry):null;
-  function busy(si){calcular.disabled=si||!current();cancelar.hidden=!si;origen.disabled=si;region.disabled=si;}
+  function busy(si){calcular.disabled=si||!current();cancelar.hidden=!si;origen.disabled=si;region.disabled=si;lado.disabled=si;ancho.disabled=si;invertir.disabled=si;}
   function clearPreview(){if(preview){mapa.removeLayer(preview);preview=null;}}
   function reset(){
     if(job){job.controller.abort();job=null;}
     clearPreview();res=null;selected.clear();resultado.hidden=true;busy(false);
   }
+  function clearGuide(){if(guide){mapa.removeLayer(guide);guide=null;}}
+  function canalActual(source=current()){
+    if(source?.tipoGeom!=="linea")return null;
+    const settings={lado:lado.value,ancho:Number(ancho.value),invertir:invertir.checked};
+    const key=source.id+"|"+signature(source)+"|"+JSON.stringify(settings);
+    if(canalCache?.key!==key)canalCache={key,data:C.franja(source.f.geometry,settings)};
+    return canalCache.data;
+  }
+  function syncCanal(){
+    canalPanel.hidden=current()?.tipoGeom!=="linea";
+    clearGuide();
+    if(canalPanel.hidden){canalCache=null;return;}
+    try{
+      const c=canalActual();
+      $("#corteCanalInfo").textContent="Longitud: "+fmtM.format(c.longitud)+" m · "+c.partes.length+" tramo(s) · Franja: "+fmt.format(c.m2/10000)+" ha · UTM "+c.zone+"S";
+      $("#corteCentrarCanal").disabled=false;
+      if(!mostrarGuia.checked)return;
+      guide=L.layerGroup();
+      L.geoJSON(c.geometry,{interactive:false,style:{color:"#62e4ff",weight:2,fillColor:"#62e4ff",fillOpacity:.12,dashArray:"6 4"}}).addTo(guide);
+      L.geoJSON(c.eje,{interactive:false,style:{color:"#24d5ff",weight:3,opacity:1,dashArray:"4 4"}}).addTo(guide);
+      c.partes.slice(0,20).forEach((p,i)=>{
+        for(const [key,txt,col] of [["inicio","Inicio","#49c96c"],["fin","Fin","#ff9c45"]]){
+          const pos=p[key],suffix=canalCache.data.partes.length>1?" "+(i+1):"";
+          L.circleMarker([pos[1],pos[0]],{interactive:false,radius:5,color:"#102321",weight:2,fillColor:col,fillOpacity:1})
+            .bindTooltip(txt+suffix,{permanent:true,direction:"top",className:"canal-sentido-tooltip"}).addTo(guide);
+        }
+      });
+      guide.addTo(mapa);
+    }catch(e){$("#corteCanalInfo").textContent=e.message;$("#corteCentrarCanal").disabled=true;}
+  }
+  for(const control of [lado,ancho,invertir])control.onchange=()=>{reset();canalCache=null;syncCanal();say("Lado o ancho modificado. Pulsa Intersectar para recalcular.");};
+  mostrarGuia.onchange=syncCanal;
+  $("#corteCentrarCanal").onclick=()=>{try{const c=canalActual();if(!c)return;const b=L.geoJSON(c.geometry).getBounds();if(b.isValid())mapa.fitBounds(b,{...P.paddingVista(),maxZoom:18});}catch(e){say(e.message);}};
   function refresh(){
     const old=origen.value;
-    sources=[...(window.TrabajoUTM?.poligonos()||[]).map(s=>({...s,tipo:"UTM"})),
+    const raw=[...(window.TrabajoUTM?.poligonos()||[]).map(s=>({...s,tipo:"UTM"})),
       ...(window.PlanoPredial?.poligonos()||[]).map(s=>({...s,tipo:"Plano"})),
-      ...(window.CapaPredial?.poligonos()||[]).map(s=>({...s,tipo:"Archivo"}))]
-      .filter(s=>G.multi(s.f?.geometry).length);
+      ...(window.CapaPredial?.poligonos()||[]).map(s=>({...s,tipo:"Archivo"}))];
+    sources=[];
+    for(const item of raw){
+      const g=item.f?.geometry, polys=G.multi(g), lines=C.lineas(g);
+      if(polys.length)sources.push({...item,id:item.id+"#p",tipoGeom:"poligono",f:{...item.f,geometry:polys.length===1?{type:"Polygon",coordinates:polys[0]}:{type:"MultiPolygon",coordinates:polys}}});
+      if(lines.length)sources.push({...item,id:item.id+"#l",tipoGeom:"linea",f:{...item.f,geometry:lines.length===1?{type:"LineString",coordinates:lines[0]}:{type:"MultiLineString",coordinates:lines}}});
+    }
+    const lineSources=sources.filter(s=>s.tipoGeom==="linea");
+    if(lineSources.length>1)sources.unshift({id:"canal/todas",tipo:"Conjunto",tipoGeom:"linea",nombre:"Todas las líneas cargadas",f:{type:"Feature",properties:{},geometry:{type:"MultiLineString",coordinates:lineSources.flatMap(s=>C.lineas(s.f.geometry))}}});
     origen.replaceChildren();
-    if(!sources.length)opt(origen,"","No hay polígonos terminados");
+    if(!sources.length)opt(origen,"","No hay polígonos ni líneas terminadas");
     else {
-      for(const s of sources)opt(origen,s.id,s.tipo+" · "+(s.nombre||s.f.properties?.name||"Polígono"));
+      for(const s of sources)opt(origen,s.id,s.tipo+" · "+(s.nombre||s.f.properties?.name||"Elemento")+" ("+(s.tipoGeom==="linea"?"canal":"polígono")+")");
       if(sources.some(s=>s.id===old))origen.value=old;
     }
     if((res||job)&&(current()?.id!==(res||job).sourceId||signature(current())!==(res||job).signature)){
       reset();say("El contorno de origen cambió. Vuelve a calcular.");
-    } else if(!res&&!job) say(sources.length?"Selecciona el polígono y pulsa Intersectar.":"Dibuja y termina un polígono UTM, selecciona un predio o importa un archivo.");
-    busy(Boolean(job));
+    } else if(!res&&!job) say(sources.length?"Selecciona un polígono o un eje de canal y pulsa Intersectar.":"Dibuja un polígono o línea UTM, selecciona un predio o importa un KMZ/KML/GeoJSON.");
+    busy(Boolean(job));syncCanal();
   }
   function abrir(){
     if(panel.hidden){
@@ -55,7 +97,7 @@
   $("#corteActualizar").onclick=refresh;
   origen.onfocus=refresh;
   document.addEventListener("predial:poligonos",()=>{if(!panel.hidden||res||job)refresh();});
-  origen.onchange=()=>{reset();say("Polígono seleccionado. Pulsa Intersectar.");};
+  origen.onchange=()=>{reset();canalCache=null;syncCanal();say(current()?.tipoGeom==="linea"?"Canal seleccionado. Elige lado y ancho antes de intersectar.":"Polígono seleccionado. Pulsa Intersectar.");};
   region.onchange=()=>{reset();say("Cobertura cambiada. Pulsa Intersectar.");};
   cancelar.onclick=()=>{reset();say("Cálculo cancelado.");};
 
@@ -87,7 +129,8 @@
     const regionValue=region.value, ids=regionValue==="all"?S.regiones.map((_,i)=>i):[Number(regionValue)];
     const nombre=source.nombre||source.f.properties?.name||"Polígono";
     try{
-      const g=JSON.parse(JSON.stringify(source.f.geometry)), bbox=G.extension(g);
+      const canal=source.tipoGeom==="linea"?canalActual(source):null;
+      const g=JSON.parse(JSON.stringify(canal?canal.geometry:source.f.geometry)), bbox=G.extension(g);
       if(bbox[2]-bbox[0]>3||bbox[3]-bbox[1]>2)throw Error("Divide el polígono en contornos de menor extensión.");
       say("Buscando polígonos originales de CIREN…");
       const fs=await query(ids,bbox,controller,activeJob);
@@ -96,10 +139,11 @@
       // Permitir que el mensaje se pinte antes de la operación geométrica.
       await new Promise(r=>setTimeout(r,0));
       if(job!==activeJob||controller.signal.aborted)return;
-      const data=G.analizar(g,fs,{nombre});
+      const data=G.analizar(g,fs,{nombre,zone:canal?.zone});
       if(job!==activeJob)return;
-      data.rows.forEach(row=>row.feature.properties.color_ciren=colors.get(row.clase));
-      res={...data,nombre,sourceId:activeJob.sourceId,signature:activeJob.signature,
+      const metaCanal=canal?{canal_lado:canal.lado==="left"?"Izquierda":"Derecha",canal_ancho_m:canal.ancho,canal_sentido_invertido:canal.invertir,canal_longitud_m:canal.longitud,canal_tramos:canal.partes.length}:null;
+      data.rows.forEach(row=>{row.feature.properties.color_ciren=colors.get(row.clase);if(metaCanal)Object.assign(row.feature.properties,metaCanal);});
+      res={...data,nombre,canal:metaCanal,geometriaAnalizada:g,sourceId:activeJob.sourceId,signature:activeJob.signature,
         cobertura:regionValue==="all"?"Todas las capas regionales":S.regiones[+regionValue].join(" · ")};
       selected=new Set(res.rows.map(r=>r.clase));mostrar.checked=true;
       renderResult();
@@ -128,7 +172,7 @@
   function renderResult(){
     resultado.hidden=false;
     const covered=res.rows.filter(r=>r.clase!=="Sin cobertura").reduce((s,r)=>s+r.ha,0);
-    $("#corteTotal").textContent="Área original: "+fmt.format(res.total/10000)+" ha · Cobertura CIREN: "+fmt.format(covered)+" ha · UTM "+res.zone+"S (EPSG:"+res.epsg+") · "+res.cobertura;
+    $("#corteTotal").textContent=(res.canal?"Franja "+res.canal.canal_lado.toLowerCase()+" · "+fmtM.format(res.canal.canal_ancho_m)+" m de ancho · Canal: "+fmtM.format(res.canal.canal_longitud_m)+" m · Área franja: ":"Área original: ")+fmt.format(res.total/10000)+" ha · Cobertura CIREN: "+fmt.format(covered)+" ha · UTM "+res.zone+"S (EPSG:"+res.epsg+") · "+res.cobertura;
     const tbody=$("#corteTabla tbody");tbody.replaceChildren();
     for(const row of res.rows){
       const tr=document.createElement("tr"), cell=document.createElement("td"), label=document.createElement("label"),
@@ -143,7 +187,7 @@
     }
     updateSelection();
     // Encuadrar la geometría sin interferir con el contorno ni sus coordenadas.
-    const b=L.geoJSON(current().f).getBounds();
+    const b=L.geoJSON(res.geometriaAnalizada).getBounds();
     if(b.isValid()&&!mapa.getBounds().contains(b))mapa.fitBounds(b,{...P.paddingVista(),maxZoom:18});
   }
   mostrar.onchange=updateSelection;
@@ -155,15 +199,16 @@
   geojson.onclick=()=>{
     if(!res||!chosen().length)return;
     download("recortes-suelos-"+filename()+".geojson",JSON.stringify({type:"FeatureCollection",features:chosen().map(r=>r.feature),
-      area_original_ha:res.total/10000,epsg_calculo:res.epsg,fuente:"CIREN / IDE MINAGRI",cobertura:res.cobertura}),"application/geo+json");
+      area_original_ha:res.total/10000,...(res.canal?{analisis_canal:res.canal}:{}),epsg_calculo:res.epsg,fuente:"CIREN / IDE MINAGRI",cobertura:res.cobertura}),"application/geo+json");
   };
   $("#corteCSV").onclick=()=>{
     if(!res)return;
     const num=n=>n.toFixed(6).replace(".",",");
     const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-    const lines=[["Polígono","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN"],
-      ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren]),
-      [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura]];
+    const canalCols=res.canal?[res.canal.canal_lado,num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos]:[];
+    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN",...(res.canal?["Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos"]:[])],
+      ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren,...canalCols]),
+      [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura,...canalCols]];
     download("superficies-suelos-"+filename()+".csv","\uFEFF"+lines.map(r=>r.map(q).join(";")).join("\r\n"),"text/csv;charset=utf-8");
   };
   guardar.onclick=()=>{

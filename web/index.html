@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="utm.css?v=4">
-<link rel="stylesheet" href="suelos.css?v=2">
+<link rel="stylesheet" href="suelos.css?v=3">
 </head>
 <body class="inicio">
 
@@ -141,17 +141,28 @@
       <a href="https://esri.ciren.cl/server/rest/services/IDEMINAGRI/SUELOS_AGROLOGICOS/MapServer" target="_blank" rel="noopener noreferrer">Fuente oficial y capas regionales ↗</a>
     </div>
     <button class="importar" id="btnCorteSuelos" type="button" aria-pressed="false" aria-controls="corteSuelos">
-      <span><b>Cortar polígono por clase de suelo</b><small>Intersección · hectáreas · porcentaje</small></span>
+      <span><b>Cortar por clase de suelo</b><small>Polígonos y ejes de canal · hectáreas</small></span>
     </button>
     <div id="corteSuelos" hidden>
-      <label for="corteOrigen">Polígono de origen</label>
-      <select id="corteOrigen" aria-label="Polígono de origen"></select>
-      <button type="button" id="corteActualizar">Actualizar polígonos</button>
+      <label for="corteOrigen">Polígono o línea de canal</label>
+      <select id="corteOrigen" aria-label="Polígono o línea de canal"></select>
+      <button type="button" id="corteActualizar">Actualizar elementos</button>
+      <div id="corteCanal" hidden>
+        <label for="corteLado">Lado desde inicio hacia fin del canal</label>
+        <select id="corteLado"><option value="left">Izquierda del trazado</option><option value="right">Derecha del trazado</option></select>
+        <label for="corteAncho">Ancho lateral (m)</label>
+        <input id="corteAncho" type="number" min="1" max="20000" step="any" value="100" aria-label="Ancho lateral en metros">
+        <label class="corte-check"><input type="checkbox" id="corteInvertir"> Invertir sentido del KMZ</label>
+        <label class="corte-check"><input type="checkbox" id="corteGuia" checked> Mostrar eje, inicio y fin, y límite de franja</label>
+        <p id="corteCanalInfo" role="status"></p>
+        <button type="button" id="corteCentrarCanal">Centrar en el trazado</button>
+        <p class="corte-nota">Se recorta la superficie lateral hasta el ancho indicado. Izquierda y derecha siguen el orden de los vértices, no el norte del mapa. En un KMZ con varias líneas, cada una conserva su propio sentido.</p>
+      </div>
       <label for="corteRegion">Cobertura CIREN para el cálculo</label>
       <select id="corteRegion"></select>
       <button type="button" id="corteCalcular">Intersectar y calcular hectáreas</button>
       <button type="button" id="corteCancelar" hidden>Cancelar cálculo</button>
-      <p id="corteEstado" role="status">Termina o importa un polígono para empezar.</p>
+      <p id="corteEstado" role="status">Termina o importa un polígono o una línea para empezar.</p>
       <div id="corteResultado" hidden>
         <div id="corteTotal"></div>
         <table id="corteTabla"><thead><tr><th>Clase</th><th>ha</th><th>%</th></tr></thead><tbody></tbody></table>
@@ -160,7 +171,7 @@
         <button type="button" id="corteGuardar">Añadir recortes seleccionados a UTM</button>
         <button type="button" id="corteGeoJSON">GeoJSON de recortes seleccionados</button>
         <button type="button" id="corteCSV">CSV resumen completo</button>
-        <p class="corte-nota">Selecciona las clases que deseas conservar. El polígono original no se borra. Las áreas son planimétricas, en WGS84 / UTM, y referenciales según CIREN.</p>
+        <p class="corte-nota">Selecciona las clases que deseas conservar. El elemento original no se borra. Las áreas son planimétricas, en WGS84 / UTM, y referenciales según CIREN.</p>
       </div>
     </div>
   </div>
@@ -252,8 +263,10 @@
 <script src="rutas.js?v=1"></script>
 <script src="utm.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
-<script src="suelos-geometria.js?v=1"></script>
-<script src="suelos-corte.js?v=1"></script>
+<script src="suelos-geometria.js?v=2"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsts@2.10.0/dist/jsts.min.js"></script>
+<script src="suelos-canal.js?v=1"></script>
+<script src="suelos-corte.js?v=2"></script>
 </body>
 </html>
 

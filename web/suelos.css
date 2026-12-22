@@ -34,3 +34,9 @@
 #corteTabla i { width:11px; height:11px; border:1px solid #aaa; display:inline-block; flex-shrink:0; }
 #corteTabla input, #corteMostrar { accent-color:var(--fosforo); }
 #corteSuelos .corte-check { display:flex; align-items:center; gap:6px; }
+
+#corteCanal { margin:8px 0; padding:9px; border:1px solid var(--linea-fuerte); }
+#corteAncho { display:block; width:100%; padding:7px; color:var(--papel); background:var(--tinta); border:1px solid var(--linea-fuerte); font:inherit; }
+#corteCanalInfo { line-height:1.4; margin:6px 0; font-size:11px; }
+#corteInvertir, #corteGuia { accent-color:var(--fosforo); }
+.canal-sentido-tooltip { font: 11px monospace; color:#0a0c0b; background:#eef8f4; border:1px solid #2e5c55; padding:3px 5px; }

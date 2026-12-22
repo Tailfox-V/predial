@@ -39,7 +39,7 @@
     const pc=root.polygonClipping, proj=root.proj4;
     if(!pc||!proj)throw Error("No se pudieron cargar las bibliotecas de geometría. Recarga la página.");
     const bbox=extension(g);
-    const zone=Math.max(1,Math.min(60, Math.floor(((bbox[0]+bbox[2])/2+180)/6)+1));
+    const zone=Number.isInteger(opciones.zone)&&opciones.zone>=1&&opciones.zone<=60?opciones.zone:Math.max(1,Math.min(60, Math.floor(((bbox[0]+bbox[2])/2+180)/6)+1));
     const epsg=32700+zone, crs="+proj=utm +zone="+zone+" +south +datum=WGS84 +units=m +no_defs";
     if(bbox[2]-bbox[0]>3||bbox[3]-bbox[1]>2)throw Error("El contorno es demasiado extenso para un cálculo UTM local. Divídelo en zonas más pequeñas.");
     // Mover el origen de cálculo cerca del polígono mejora la estabilidad numérica.
