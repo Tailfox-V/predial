@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="utm.css?v=4">
-<link rel="stylesheet" href="suelos.css?v=4">
+<link rel="stylesheet" href="suelos.css?v=5">
 </head>
 <body class="inicio">
 
@@ -149,11 +149,22 @@
       <button type="button" id="corteActualizar">Actualizar elementos</button>
       <div id="corteCanal" hidden>
         <label for="corteModoCanal">Tipo de recorte</label>
-        <select id="corteModoCanal"><option value="area">Área de riego · cortar por el canal</option><option value="franja">Franja lateral · ancho fijo</option></select>
+        <select id="corteModoCanal"><option value="area">Área de riego · cortar por el canal</option><option value="relieve">Área de riego automática · relieve</option><option value="franja">Franja lateral · ancho fijo</option></select>
         <div id="corteLimiteWrap">
           <label for="corteLimite">Límite exterior del área de riego</label>
           <select id="corteLimite"></select>
           <p class="corte-nota">Dibuja o importa el contorno candidato (puede incluir ambos lados). El canal debe cruzar sus bordes; el otro lado se elimina según tu elección.</p>
+        </div>
+        <div id="corteRelieveWrap" hidden>
+          <label for="corteRelieveDistancia">Alcance máximo desde el canal (m)</label>
+          <input id="corteRelieveDistancia" type="number" min="100" max="10000" step="100" value="2500">
+          <label for="corteRelievePendiente">Pendiente máxima del terreno (%)</label>
+          <input id="corteRelievePendiente" type="number" min="2" max="80" step="1" value="15">
+          <label for="corteRelieveAltura">Altura máxima sobre el canal (m)</label>
+          <input id="corteRelieveAltura" type="number" min="0" max="200" step="1" value="15">
+          <button type="button" id="corteGenerarRelieve">Delimitar automáticamente por relieve</button>
+          <button type="button" id="corteGuardarRelieve" disabled>Guardar límite estimado en UTM</button>
+          <p class="corte-nota">Detecta el terreno conectado al canal y evita laderas según la pendiente y la cota. El alcance limita la búsqueda, no impone un ancho fijo. Modelo Mapzen/SRTM de resolución aproximada de 30 m; borde inmediato del canal tolera una celda de talud. Resultado estimado, verifica en terreno.</p>
         </div>
         <label for="corteLado">Lado desde inicio hacia fin del canal</label>
         <select id="corteLado"><option value="left">Izquierda del trazado</option><option value="right">Derecha del trazado</option></select>
@@ -268,14 +279,15 @@
 <script src="capa.js?v=2"></script>
 <script src="plano.js?v=6"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"></script>
-<script src="print-utm.js?v=3"></script>
+<script src="print-utm.js?v=4"></script>
 <script src="rutas.js?v=1"></script>
 <script src="utm.js?v=5"></script>
 <script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
 <script src="suelos-geometria.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsts@2.10.0/dist/jsts.min.js"></script>
 <script src="suelos-canal.js?v=2"></script>
-<script src="suelos-corte.js?v=4"></script>
+<script src="suelos-relieve.js?v=1"></script>
+<script src="suelos-corte.js?v=5"></script>
 </body>
 </html>
 

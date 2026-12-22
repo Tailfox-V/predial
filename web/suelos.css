@@ -45,3 +45,7 @@
 .corte-suelo-tooltip { font: 600 11px system-ui,sans-serif; background:rgba(245,250,245,.92); color:#14221c; border:1px solid rgba(0,0,0,.3); padding:3px 6px; box-shadow:0 1px 3px rgba(0,0,0,.17); }
 #corteLimiteWrap { border-left:2px solid var(--fosforo); padding-left:8px; margin:6px 0; }
 #corteEtiquetas { accent-color:var(--fosforo); }
+
+#corteRelieveWrap { border-left:2px solid #7fd9af; padding-left:8px; margin:6px 0; }
+#corteRelieveWrap input[type=number] { display:block;width:100%;padding:7px;color:var(--papel);background:var(--tinta);border:1px solid var(--linea-fuerte);font:inherit; }
+#corteGenerarRelieve { border-color:#7fd9af!important; }

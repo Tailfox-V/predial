@@ -14,6 +14,8 @@
   let sources=[], job=null, res=null, selected=new Set(), preview=null, guide=null, canalCache=null;
   const canalPanel=$("#corteCanal"), lado=$("#corteLado"), ancho=$("#corteAncho"), invertir=$("#corteInvertir"), mostrarGuia=$("#corteGuia");
   const modo=$("#corteModoCanal"), limite=$("#corteLimite"), etiquetas=$("#corteEtiquetas");
+  const distancia=$("#corteRelieveDistancia"),pendiente=$("#corteRelievePendiente"),altura=$("#corteRelieveAltura"),
+    generarRelieve=$("#corteGenerarRelieve"),guardarRelieve=$("#corteGuardarRelieve");
   const fmtM=new Intl.NumberFormat("es-CL",{maximumFractionDigits:2});
   const say=t=>estado.textContent=t;
   function opt(select,value,label) {
@@ -26,34 +28,41 @@
   function requiereLimite(){return current()?.tipoGeom==="linea"&&modo.value==="area";}
   function limitSignature(){return requiereLimite()?currentLimit()?.id+"|"+signature(currentLimit()):null;}
   const signature=s=>s?JSON.stringify(s.f.geometry):null;
-  function busy(si){calcular.disabled=si||!current()||(requiereLimite()&&!currentLimit());cancelar.hidden=!si;origen.disabled=si;region.disabled=si;lado.disabled=si;ancho.disabled=si;invertir.disabled=si;modo.disabled=si;limite.disabled=si;}
+  function busy(si){calcular.disabled=si||!current()||(requiereLimite()&&!currentLimit());cancelar.hidden=!si;origen.disabled=si;region.disabled=si;lado.disabled=si;ancho.disabled=si;invertir.disabled=si;modo.disabled=si;limite.disabled=si;distancia.disabled=pendiente.disabled=altura.disabled=si;generarRelieve.disabled=si||!current();guardarRelieve.disabled=si||!relieveGuardable();}
   function clearPreview(){if(preview){mapa.removeLayer(preview);preview=null;}}
   function reset(){
     if(job){job.controller.abort();job=null;}
     clearPreview();res=null;selected.clear();resultado.hidden=true;busy(false);
   }
   function clearGuide(){if(guide){mapa.removeLayer(guide);guide=null;}}
+  function settingsCanal(){return {lado:lado.value,ancho:Number(ancho.value),invertir:invertir.checked,distancia:Number(distancia.value),pendiente:Number(pendiente.value),altura:Number(altura.value)};}
+  function keyCanal(source=current()){
+    return source?.id+"|"+signature(source)+"|"+modo.value+"|"+limitSignature()+"|"+JSON.stringify(settingsCanal());
+  }
+  function relieveGuardable(){return modo.value==="relieve"&&current()?.tipoGeom==="linea"&&canalCache?.key===keyCanal()&&canalCache.data.modo==="relieve";}
   function canalActual(source=current()){
     if(source?.tipoGeom!=="linea")return null;
-    const settings={lado:lado.value,ancho:Number(ancho.value),invertir:invertir.checked};
+    const settings=settingsCanal();
     const area=modo.value==="area", boundary=area?currentLimit():null;
     if(area&&!boundary)throw Error("Dibuja o importa el límite exterior del área de riego.");
-    const key=source.id+"|"+signature(source)+"|"+modo.value+"|"+limitSignature()+"|"+JSON.stringify(settings);
+    const key=keyCanal(source);
+    if(modo.value==="relieve"){if(canalCache?.key===key)return canalCache.data;throw Error("Pulsa Delimitar automáticamente por relieve o Intersectar para calcular el límite.");}
     if(canalCache?.key!==key)canalCache={key,data:area?C.recortar(source.f.geometry,boundary.f.geometry,settings):C.franja(source.f.geometry,settings)};
     return canalCache.data;
   }
   function syncCanal(){
     canalPanel.hidden=current()?.tipoGeom!=="linea";
     clearGuide();
-    $("#corteLimiteWrap").hidden=modo.value!=="area";$("#corteAnchoWrap").hidden=modo.value==="area";
+    $("#corteLimiteWrap").hidden=modo.value!=="area";$("#corteAnchoWrap").hidden=modo.value!=="franja";$("#corteRelieveWrap").hidden=modo.value!=="relieve";
+    guardarRelieve.disabled=Boolean(job)||!relieveGuardable();
     if(canalPanel.hidden){canalCache=null;return;}
     try{
       const c=canalActual();
-      $("#corteCanalInfo").textContent="Longitud: "+fmtM.format(c.longitud)+" m · "+c.partes.length+" tramo(s) · "+(c.modo==="area"?"Área conservada: ":"Franja: ")+fmt.format(c.m2/10000)+" ha · UTM "+c.zone+"S"+(c.modo==="area"?" · Límite original: "+fmt.format(c.areaOriginal/10000)+" ha · Lado descartado: "+fmt.format(c.otherArea/10000)+" ha"+(c.without>.01?" · No colindante: "+fmt.format(c.without/10000)+" ha":""):"");
+      $("#corteCanalInfo").textContent="Longitud: "+fmtM.format(c.longitud)+" m · "+c.partes.length+" tramo(s) · "+(c.modo==="relieve"?"Área estimada por relieve: ":c.modo==="area"?"Área conservada: ":"Franja: ")+fmt.format(c.m2/10000)+" ha · UTM "+c.zone+"S"+(c.modo==="area"?" · Límite original: "+fmt.format(c.areaOriginal/10000)+" ha · Lado descartado: "+fmt.format(c.otherArea/10000)+" ha"+(c.without>.01?" · No colindante: "+fmt.format(c.without/10000)+" ha":""):"")+(c.modo==="relieve"?" · Malla: "+c.relieve.paso_m+" m · Alcance: "+fmtM.format(c.relieve.distancia_max_m)+" m · Excluida del corredor: "+fmt.format(c.otherArea/10000)+" ha"+(c.relieve.sin_datos?" · "+c.relieve.sin_datos+" celdas sin datos excluidas":""):"");
       $("#corteCentrarCanal").disabled=false;
       if(!mostrarGuia.checked)return;
       guide=L.layerGroup();
-      if(c.limite)L.geoJSON(c.limite,{interactive:false,style:{color:"#f9da87",weight:2,fill:false,dashArray:"5 5"}}).addTo(guide);
+      if(c.limite&&c.modo!=="relieve")L.geoJSON(c.limite,{interactive:false,style:{color:"#f9da87",weight:2,fill:false,dashArray:"5 5"}}).addTo(guide);
       L.geoJSON(c.geometry,{interactive:false,style:{color:"#62e4ff",weight:2,fillColor:"#62e4ff",fillOpacity:.12,dashArray:"6 4"}}).addTo(guide);
       L.geoJSON(c.eje,{interactive:false,style:{color:"#24d5ff",weight:3,opacity:1,dashArray:"4 4"}}).addTo(guide);
       c.partes.slice(0,20).forEach((p,i)=>{
@@ -66,7 +75,7 @@
       guide.addTo(mapa);
     }catch(e){$("#corteCanalInfo").textContent=e.message;$("#corteCentrarCanal").disabled=true;}
   }
-  for(const control of [lado,ancho,invertir,modo,limite])control.onchange=()=>{reset();canalCache=null;syncCanal();say("Recorte modificado. Pulsa Intersectar para recalcular.");};
+  for(const control of [lado,ancho,invertir,modo,limite,distancia,pendiente,altura])control.onchange=()=>{reset();canalCache=null;syncCanal();say("Recorte modificado. Pulsa Intersectar o delimita nuevamente para recalcular.");};
   mostrarGuia.onchange=syncCanal;
   $("#corteCentrarCanal").onclick=()=>{try{const c=canalActual();if(!c)return;const b=L.geoJSON(c.geometry).getBounds();if(b.isValid())mapa.fitBounds(b,{...P.paddingVista(),maxZoom:18});}catch(e){say(e.message);}};
   function refresh(){
@@ -132,18 +141,34 @@
     await Promise.all(Array.from({length:Math.min(3,idList.length)},work));
     return collected;
   }
-  calcular.onclick=async()=>{
+  async function obtenerCanal(source,activeJob){
+    if(source.tipoGeom!=="linea")return null;
+    if(modo.value!=="relieve")return canalActual(source);
+    const key=keyCanal(source);if(canalCache?.key===key)return canalCache.data;
+    if(!window.SuelosRelieve)throw Error("No se cargó el módulo de relieve. Recarga la página.");
+    const data=await window.SuelosRelieve.generar(source.f.geometry,settingsCanal(),{signal:activeJob.controller.signal,progress:t=>{if(job===activeJob)say(t);}});
+    if(job!==activeJob||activeJob.controller.signal.aborted)throw new DOMException("Cancelado","AbortError");
+    canalCache={key,data};syncCanal();return data;
+  }
+  async function ejecutar(soloRelieve=false){
     if(job)return;
     const source=current();if(!source)return;
     if(!window.polygonClipping||!window.proj4){say("No se cargaron las bibliotecas geométricas. Recarga la página.");return;}
     reset();
     const controller=new AbortController(), activeJob={controller,sourceId:source.id,signature:signature(source),limitSignature:limitSignature()};
     job=activeJob;busy(true);
-    const timer=setTimeout(()=>controller.abort(),120000);
+    const timer=setTimeout(()=>controller.abort(),modo.value==="relieve"?180000:120000);
     const regionValue=region.value, ids=regionValue==="all"?S.regiones.map((_,i)=>i):[Number(regionValue)];
     const nombre=source.nombre||source.f.properties?.name||"Polígono";
     try{
-      const canal=source.tipoGeom==="linea"?canalActual(source):null;
+      const canal=await obtenerCanal(source,activeJob);
+      if(job!==activeJob||controller.signal.aborted)return;
+      if(soloRelieve){
+        if(canal?.modo!=="relieve")throw Error("Selecciona Área de riego automática · relieve.");
+        const b=L.geoJSON(canal.geometry).getBounds();if(b.isValid())mapa.fitBounds(b,{...P.paddingVista(),maxZoom:18});
+        say("Límite topográfico estimado: "+fmt.format(canal.m2/10000)+" ha. Revisa el contorno y pulsa Intersectar o guárdalo para ajustar.");
+        return;
+      }
       const g=JSON.parse(JSON.stringify(canal?canal.geometry:source.f.geometry)), bbox=G.extension(g);
       if(bbox[2]-bbox[0]>3||bbox[3]-bbox[1]>2)throw Error("Divide el polígono en contornos de menor extensión.");
       say("Buscando polígonos originales de CIREN…");
@@ -155,9 +180,9 @@
       if(job!==activeJob||controller.signal.aborted)return;
       const data=G.analizar(g,fs,{nombre,zone:canal?.zone});
       if(job!==activeJob)return;
-      const metaCanal=canal?{canal_modo:canal.modo==="area"?"Área de riego":"Franja lateral",canal_lado:canal.lado==="left"?"Izquierda":"Derecha",canal_ancho_m:canal.ancho??null,canal_sentido_invertido:canal.invertir,canal_longitud_m:canal.longitud,canal_tramos:canal.partes.length,
-        ...(canal.modo==="area"?{limite_nombre:currentLimit()?.nombre||"Límite",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,no_colindante_ha:canal.without/10000}:{} )}:null;
-      data.rows.forEach(row=>{row.feature.properties.color_ciren=(canal?.modo==="area"?coloresRiego:colors).get(row.clase);if(metaCanal)Object.assign(row.feature.properties,metaCanal);});
+      const metaCanal=canal?{canal_modo:canal.modo==="relieve"?"Área de riego automática · relieve":canal.modo==="area"?"Área de riego":"Franja lateral",canal_lado:canal.lado==="left"?"Izquierda":"Derecha",canal_ancho_m:canal.ancho??null,canal_sentido_invertido:canal.invertir,canal_longitud_m:canal.longitud,canal_tramos:canal.partes.length,
+        ...(canal.modo==="area"?{limite_nombre:currentLimit()?.nombre||"Límite",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,no_colindante_ha:canal.without/10000}:{} ),...(canal.modo==="relieve"?{limite_nombre:"Relieve estimado",limite_area_ha:canal.areaOriginal/10000,lado_descartado_ha:canal.otherArea/10000,relieve_fuente:canal.relieve.fuente,relieve_paso_m:canal.relieve.paso_m,relieve_distancia_max_m:canal.relieve.distancia_max_m,relieve_pendiente_max_pct:canal.relieve.pendiente_max_pct,relieve_altura_max_m:canal.relieve.cota_max_sobre_canal_m,relieve_celdas_sin_datos:canal.relieve.sin_datos}:{} )}:null;
+      data.rows.forEach(row=>{row.feature.properties.color_ciren=(["area","relieve"].includes(canal?.modo)?coloresRiego:colors).get(row.clase);if(metaCanal)Object.assign(row.feature.properties,metaCanal);});
       res={...data,nombre,canal:metaCanal,geometriaAnalizada:g,sourceId:activeJob.sourceId,signature:activeJob.signature,limitSignature:activeJob.limitSignature,
         ejeCanal:canal?.eje,cobertura:regionValue==="all"?"Todas las capas regionales":S.regiones[+regionValue].join(" · ")};
       selected=new Set(res.rows.map(r=>r.clase));mostrar.checked=true;
@@ -170,12 +195,23 @@
       clearTimeout(timer);
       if(job===activeJob){job=null;busy(false);}
     }
+  }
+  calcular.onclick=()=>ejecutar(false);
+  generarRelieve.onclick=()=>ejecutar(true);
+  guardarRelieve.onclick=()=>{
+    if(!relieveGuardable())return;
+    try{
+      const c=canalCache.data,nombre=(current()?.nombre||"Canal")+" · límite por relieve";
+      const f={type:"Feature",properties:{name:nombre,color_ciren:"#7fd9af",fuente_relieve:c.relieve.fuente,resolucion_m:c.relieve.paso_m,relieve:c.relieve},geometry:c.geometry};
+      const counts=window.TrabajoUTM.guardarRecortes([JSON.parse(JSON.stringify(f))],nombre);
+      say("Límite guardado: "+counts.editables+" polígonos editables"+(counts.complejos?" y "+counts.complejos+" partes complejas como capa vectorial":"")+". Selecciona el polígono guardado para clasificarlo o editar las partes simples.");
+    }catch(e){say(e.message);}
   };
   function chosen(){return res?res.rows.filter(r=>selected.has(r.clase)):[];}
   function updateSelection(){
     if(!res)return;
     const list=chosen(), area=list.reduce((s,r)=>s+r.ha,0);
-    $("#corteSeleccion").textContent="Selección: "+fmt.format(area)+" ha · "+pct.format(area/(res.total/10000)*100)+"%"+(res.canal?.canal_modo==="Área de riego"?" · Clases I–IV seleccionadas: "+fmt.format(list.filter(r=>["I","II","III","IV"].includes(r.clase)).reduce((s,r)=>s+r.ha,0))+" ha":"");
+    $("#corteSeleccion").textContent="Selección: "+fmt.format(area)+" ha · "+pct.format(area/(res.total/10000)*100)+"%"+(res.canal?.canal_modo?.startsWith("Área de riego")?" · Clases I–IV seleccionadas: "+fmt.format(list.filter(r=>["I","II","III","IV"].includes(r.clase)).reduce((s,r)=>s+r.ha,0))+" ha":"");
     guardar.disabled=geojson.disabled=$("#corteImprimir").disabled=!list.length;
     clearPreview();
     if(mostrar.checked&&list.length){
@@ -201,8 +237,8 @@
   function renderResult(){
     resultado.hidden=false;
     const covered=res.rows.filter(r=>r.clase!=="Sin cobertura").reduce((s,r)=>s+r.ha,0);
-    const area=res.canal?.canal_modo==="Área de riego";
-    $("#corteTotal").textContent=(res.canal?(area?"Área de riego · Lado ":"Franja ")+res.canal.canal_lado.toLowerCase()+(area?" · Límite: "+fmt.format(res.canal.limite_area_ha)+" ha":" · "+fmtM.format(res.canal.canal_ancho_m)+" m de ancho")+" · Canal: "+fmtM.format(res.canal.canal_longitud_m)+" m · Área conservada: ":"Área original: ")+fmt.format(res.total/10000)+" ha · Cobertura CIREN: "+fmt.format(covered)+" ha · UTM "+res.zone+"S (EPSG:"+res.epsg+") · "+res.cobertura;
+    const area=res.canal?.canal_modo?.startsWith("Área de riego"),relieve=res.canal?.canal_modo?.includes("relieve");
+    $("#corteTotal").textContent=(res.canal?(relieve?"Área estimada por relieve · Lado ":area?"Área de riego · Lado ":"Franja ")+res.canal.canal_lado.toLowerCase()+(relieve?" · Alcance máx.: "+fmtM.format(res.canal.relieve_distancia_max_m)+" m · Malla: "+res.canal.relieve_paso_m+" m":area?" · Límite: "+fmt.format(res.canal.limite_area_ha)+" ha":" · "+fmtM.format(res.canal.canal_ancho_m)+" m de ancho")+" · Canal: "+fmtM.format(res.canal.canal_longitud_m)+" m · Área conservada: ":"Área original: ")+fmt.format(res.total/10000)+" ha · Cobertura CIREN: "+fmt.format(covered)+" ha · UTM "+res.zone+"S (EPSG:"+res.epsg+") · "+res.cobertura;
     const tbody=$("#corteTabla tbody");tbody.replaceChildren();
     for(const row of res.rows){
       const tr=document.createElement("tr"), cell=document.createElement("td"), label=document.createElement("label"),
@@ -235,8 +271,8 @@
     if(!res)return;
     const num=n=>n.toFixed(6).replace(".",",");
     const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
-    const canalCols=res.canal?[res.canal.canal_modo,res.canal.canal_lado,res.canal.canal_ancho_m===null?"":num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos,res.canal.limite_nombre??"",res.canal.limite_area_ha===undefined?"":num(res.canal.limite_area_ha),res.canal.lado_descartado_ha===undefined?"":num(res.canal.lado_descartado_ha),res.canal.no_colindante_ha===undefined?"":num(res.canal.no_colindante_ha)]:[];
-    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN","Ajuste precisión UTM m",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha"]:[])],
+    const canalCols=res.canal?[res.canal.canal_modo,res.canal.canal_lado,res.canal.canal_ancho_m===null?"":num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos,res.canal.limite_nombre??"",res.canal.limite_area_ha===undefined?"":num(res.canal.limite_area_ha),res.canal.lado_descartado_ha===undefined?"":num(res.canal.lado_descartado_ha),res.canal.no_colindante_ha===undefined?"":num(res.canal.no_colindante_ha),res.canal.relieve_fuente??"",res.canal.relieve_paso_m??"",res.canal.relieve_distancia_max_m??"",res.canal.relieve_pendiente_max_pct??"",res.canal.relieve_altura_max_m??"",res.canal.relieve_celdas_sin_datos??""]:[];
+    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN","Ajuste precisión UTM m",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha","Fuente relieve","Malla relieve m","Alcance relieve m","Pendiente máxima %","Altura máxima sobre eje m","Celdas sin datos"]:[])],
       ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren,num(res.precisionM),...canalCols]),
       [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura,num(res.precisionM),...canalCols]];
     download("superficies-suelos-"+filename()+".csv","\uFEFF"+lines.map(r=>r.map(q).join(";")).join("\r\n"),"text/csv;charset=utf-8");
@@ -256,7 +292,7 @@
       await window.PredialPrint.open({title:"Área de riego · "+res.nombre,paper:$("#utmPrintPaper").value||"A4",epsg:res.epsg,items,focusPoints,detailIndex:-1,sat:true,grid:true,riego:{
         rows:list.map(r=>({clase:r.clase,ha:r.ha,color:r.feature.properties.color_ciren})),
         selected:list.reduce((s,r)=>s+r.ha,0),total:res.total/10000,regable:list.filter(r=>["I","II","III","IV"].includes(r.clase)).reduce((s,r)=>s+r.ha,0),
-        lado:res.canal?.canal_lado,cobertura:res.cobertura}});
+        lado:res.canal?.canal_lado,cobertura:res.cobertura,terreno:res.canal?.relieve_fuente?res.canal.relieve_fuente+" · Malla "+res.canal.relieve_paso_m+" m · Pendiente "+res.canal.relieve_pendiente_max_pct+" % · Altura "+res.canal.relieve_altura_max_m+" m · Alcance "+res.canal.relieve_distancia_max_m+" m":null}});
     }catch(e){say("No se pudo preparar el plano: "+e.message);}
   };
   guardar.onclick=()=>{
