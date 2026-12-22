@@ -162,7 +162,7 @@
         ejeCanal:canal?.eje,cobertura:regionValue==="all"?"Todas las capas regionales":S.regiones[+regionValue].join(" · ")};
       selected=new Set(res.rows.map(r=>r.clase));mostrar.checked=true;
       renderResult();
-      say("Intersección terminada · "+fs.length+" polígonos fuente consultados.");
+      say("Intersección terminada · "+fs.length+" polígonos fuente consultados."+(data.precisionM?" Ajuste de precisión UTM: "+data.precisionM+" m.":""));
     }catch(e){
       controller.abort();
       if(job===activeJob)say(e.name==="AbortError"?"La consulta superó el tiempo de espera. Reduce el contorno o selecciona una región.":"No se pudo calcular: "+e.message);
@@ -229,16 +229,16 @@
   geojson.onclick=()=>{
     if(!res||!chosen().length)return;
     download("recortes-suelos-"+filename()+".geojson",JSON.stringify({type:"FeatureCollection",features:chosen().map(r=>r.feature),
-      area_original_ha:res.total/10000,...(res.canal?{analisis_canal:res.canal}:{}),epsg_calculo:res.epsg,fuente:"CIREN / IDE MINAGRI",cobertura:res.cobertura}),"application/geo+json");
+      area_original_ha:res.total/10000,...(res.canal?{analisis_canal:res.canal}:{}),epsg_calculo:res.epsg,ajuste_precision_m:res.precisionM,fuente:"CIREN / IDE MINAGRI",cobertura:res.cobertura}),"application/geo+json");
   };
   $("#corteCSV").onclick=()=>{
     if(!res)return;
     const num=n=>n.toFixed(6).replace(".",",");
     const q=v=>'"'+String(v??"").replace(/"/g,'""')+'"';
     const canalCols=res.canal?[res.canal.canal_modo,res.canal.canal_lado,res.canal.canal_ancho_m===null?"":num(res.canal.canal_ancho_m),num(res.canal.canal_longitud_m),res.canal.canal_sentido_invertido?"Sí":"No",res.canal.canal_tramos,res.canal.limite_nombre??"",res.canal.limite_area_ha===undefined?"":num(res.canal.limite_area_ha),res.canal.lado_descartado_ha===undefined?"":num(res.canal.lado_descartado_ha),res.canal.no_colindante_ha===undefined?"":num(res.canal.no_colindante_ha)]:[];
-    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha"]:[])],
-      ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren,...canalCols]),
-      [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura,...canalCols]];
+    const lines=[["Elemento","Clase suelo","Área ha","Porcentaje","Selección","EPSG cálculo","Edición CIREN","Ajuste precisión UTM m",...(res.canal?["Modo canal","Lado","Ancho lateral m","Longitud eje m","Sentido invertido","Tramos","Límite","Área límite ha","Lado descartado ha","No colindante ha"]:[])],
+      ...res.rows.map(r=>[res.nombre,r.clase,num(r.ha),num(r.pct),selected.has(r.clase)?"Sí":"No",res.epsg,r.feature.properties.edicion_ciren,num(res.precisionM),...canalCols]),
+      [res.nombre,"TOTAL",num(res.total/10000),num(100),"",res.epsg,res.cobertura,num(res.precisionM),...canalCols]];
     download("superficies-suelos-"+filename()+".csv","\uFEFF"+lines.map(r=>r.map(q).join(";")).join("\r\n"),"text/csv;charset=utf-8");
   };
   $("#corteImprimir").onclick=async()=>{
