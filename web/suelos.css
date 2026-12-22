@@ -40,3 +40,8 @@
 #corteCanalInfo { line-height:1.4; margin:6px 0; font-size:11px; }
 #corteInvertir, #corteGuia { accent-color:var(--fosforo); }
 .canal-sentido-tooltip { font: 11px monospace; color:#0a0c0b; background:#eef8f4; border:1px solid #2e5c55; padding:3px 5px; }
+
+
+.corte-suelo-tooltip { font: 600 11px system-ui,sans-serif; background:rgba(245,250,245,.92); color:#14221c; border:1px solid rgba(0,0,0,.3); padding:3px 6px; box-shadow:0 1px 3px rgba(0,0,0,.17); }
+#corteLimiteWrap { border-left:2px solid var(--fosforo); padding-left:8px; margin:6px 0; }
+#corteEtiquetas { accent-color:var(--fosforo); }
