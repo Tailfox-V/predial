@@ -138,7 +138,32 @@
     }).finally(() => { clearTimeout(timer); if (consulta === c) consulta = null; });
     return true;
   }
-  window.SuelosCiren = { clic };
+  // Consultas vectoriales por extensión, usadas por el cortador. Sin simplificación.
+  async function obtenerPoligonos(id, extension, signal, progreso = () => {}) {
+    if (!Number.isInteger(id) || !regiones[id]) throw Error("Región CIREN inválida.");
+    const endpoint = "/" + id + "/query";
+    const listado = await json(endpoint, { f: "json", where: "1=1", returnIdsOnly: "true",
+      geometry: extension.join(","), geometryType: "esriGeometryEnvelope", inSR: "4326",
+      spatialRel: "esriSpatialRelIntersects" }, signal);
+    if (!Array.isArray(listado.objectIds) && listado.objectIds !== null) throw Error("Respuesta CIREN inesperada.");
+    const ids = [...new Set(listado.objectIds || [])];
+    if (ids.length > 2000) throw Error("El polígono abarca más de 2.000 zonas en " + regiones[id][0] + ". Reduce el contorno.");
+    const features = [];
+    for (let i = 0; i < ids.length; i += 60) {
+      const lote = ids.slice(i,i+60); progreso(regiones[id][0],i,ids.length);
+      const data = await json(endpoint, { f: "geojson", objectIds: lote.join(","), outFields: "*",
+        returnGeometry: "true", outSR: "4326" }, signal);
+      if (data.type !== "FeatureCollection" || !Array.isArray(data.features) ||
+          data.exceededTransferLimit || data.features.length !== lote.length) throw Error("Respuesta vectorial CIREN incompleta.");
+      for (const f of data.features) {
+        if (!f.geometry || !["Polygon","MultiPolygon"].includes(f.geometry.type)) throw Error("Geometría CIREN incompleta o inválida.");
+        features.push({ ...f, properties: { ...f.properties, clase_ciren: claseDe(f.properties),
+          region_ciren: regiones[id][0], anio_ciren: regiones[id][1] } });
+      }
+    }
+    return features;
+  }
+  window.SuelosCiren = { clic, obtenerPoligonos, regiones, clases, regionSeleccionada: () => region.value };
 
   // Exportación de polígonos originales (no una captura del mapa).
   descargar.addEventListener("click", async () => {

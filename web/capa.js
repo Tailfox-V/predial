@@ -150,6 +150,7 @@
 
     document.body.classList.remove("inicio");
     pintarPanelCapa();
+    document.dispatchEvent(new Event("predial:poligonos"));
     pintarAnalisis();  // primero el panel, para que el encuadre descuente su ancho
     const b = capa.getBounds();
     if (b.isValid()) mapa.flyToBounds(b, { ...P.paddingVista(), duration: 1.8, maxZoom: 17 });
@@ -160,6 +161,7 @@
     if (capa) mapa.removeLayer(capa);
     capa = null; elementos = []; archivo = "";
     pintarPanelCapa();
+    document.dispatchEvent(new Event("predial:poligonos"));
     if (limpiarEstado && document.querySelector(".analisis")) P.cerrarFicha();
   }
 
@@ -296,6 +298,8 @@
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
+
+  window.CapaPredial = { poligonos: () => elementos.map(e => ({ id: "archivo/" + archivo + "/" + e.id, nombre: e.nombre, f: e.f })) };
 
   // ── Entrada: botón y arrastrar al mapa ──────────────────
   const inputArchivo = $("#archivoCapa");

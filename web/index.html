@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="utm.css?v=4">
-<link rel="stylesheet" href="suelos.css?v=1">
+<link rel="stylesheet" href="suelos.css?v=2">
 </head>
 <body class="inicio">
 
@@ -140,6 +140,29 @@
       <p id="suelosEstado" role="status"></p>
       <a href="https://esri.ciren.cl/server/rest/services/IDEMINAGRI/SUELOS_AGROLOGICOS/MapServer" target="_blank" rel="noopener noreferrer">Fuente oficial y capas regionales ↗</a>
     </div>
+    <button class="importar" id="btnCorteSuelos" type="button" aria-pressed="false" aria-controls="corteSuelos">
+      <span><b>Cortar polígono por clase de suelo</b><small>Intersección · hectáreas · porcentaje</small></span>
+    </button>
+    <div id="corteSuelos" hidden>
+      <label for="corteOrigen">Polígono de origen</label>
+      <select id="corteOrigen" aria-label="Polígono de origen"></select>
+      <button type="button" id="corteActualizar">Actualizar polígonos</button>
+      <label for="corteRegion">Cobertura CIREN para el cálculo</label>
+      <select id="corteRegion"></select>
+      <button type="button" id="corteCalcular">Intersectar y calcular hectáreas</button>
+      <button type="button" id="corteCancelar" hidden>Cancelar cálculo</button>
+      <p id="corteEstado" role="status">Termina o importa un polígono para empezar.</p>
+      <div id="corteResultado" hidden>
+        <div id="corteTotal"></div>
+        <table id="corteTabla"><thead><tr><th>Clase</th><th>ha</th><th>%</th></tr></thead><tbody></tbody></table>
+        <div id="corteSeleccion"></div>
+        <label class="corte-check"><input type="checkbox" id="corteMostrar" checked> Mostrar recortes seleccionados</label>
+        <button type="button" id="corteGuardar">Añadir recortes seleccionados a UTM</button>
+        <button type="button" id="corteGeoJSON">GeoJSON de recortes seleccionados</button>
+        <button type="button" id="corteCSV">CSV resumen completo</button>
+        <p class="corte-nota">Selecciona las clases que deseas conservar. El polígono original no se borra. Las áreas son planimétricas, en WGS84 / UTM, y referenciales según CIREN.</p>
+      </div>
+    </div>
   </div>
 
   <div class="estado" id="estado" aria-live="polite"></div>
@@ -221,13 +244,16 @@
 <script src="https://cdn.jsdelivr.net/npm/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
 <script src="config.js"></script>
 <script src="app.js?v=utm3"></script>
-<script src="suelos.js?v=1"></script>
-<script src="capa.js"></script>
-<script src="plano.js?v=5"></script>
+<script src="suelos.js?v=2"></script>
+<script src="capa.js?v=2"></script>
+<script src="plano.js?v=6"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.12.1/proj4.js"></script>
 <script src="print-utm.js?v=2"></script>
 <script src="rutas.js?v=1"></script>
-<script src="utm.js?v=4"></script>
+<script src="utm.js?v=5"></script>
+<script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
+<script src="suelos-geometria.js?v=1"></script>
+<script src="suelos-corte.js?v=1"></script>
 </body>
 </html>
 

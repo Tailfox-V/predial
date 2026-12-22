@@ -15,3 +15,22 @@
 #suelosConsulta { accent-color: var(--fosforo); }
 #suelosEstado { margin: 8px 0; font-size: 11px; line-height: 1.4; }
 #suelosOpciones a { color: var(--papel-2); font-size: 11px; }
+
+#btnCorteSuelos { margin-top: 9px; color: var(--papel); border-style: solid; }
+#btnCorteSuelos[aria-pressed="true"] { border-color: var(--fosforo); background: rgba(200,255,60,.08); }
+#corteSuelos { margin-top: 9px; font: 12px var(--mono); color: var(--papel-2); }
+#corteSuelos [hidden], #corteSuelos[hidden] { display: none !important; }
+#corteSuelos label { display: block; margin: 8px 0 4px; }
+#corteSuelos select, #corteSuelos button { display: block; width:100%; margin:5px 0; padding:7px; color:var(--papel); background:var(--tinta); border:1px solid var(--linea-fuerte); font:inherit; }
+#corteSuelos button:not(:disabled) { cursor:pointer; }
+#corteSuelos button:disabled { opacity:.5; }
+#corteCalcular { border-color:var(--fosforo)!important; }
+#corteEstado, .corte-nota { font-size:11px; line-height:1.4; margin:7px 0; }
+#corteTotal, #corteSeleccion { padding:7px 0; line-height:1.55; }
+#corteTabla { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+#corteTabla th, #corteTabla td { border-bottom:1px solid var(--linea-fuerte); padding:5px 3px; text-align:right; }
+#corteTabla th:first-child, #corteTabla td:first-child { text-align:left; }
+#corteTabla label { display:flex; align-items:center; gap:4px; margin:0; }
+#corteTabla i { width:11px; height:11px; border:1px solid #aaa; display:inline-block; flex-shrink:0; }
+#corteTabla input, #corteMostrar { accent-color:var(--fosforo); }
+#corteSuelos .corte-check { display:flex; align-items:center; gap:6px; }

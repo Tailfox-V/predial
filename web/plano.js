@@ -139,6 +139,7 @@
     $("#superficiePlano").textContent = predios.size ? `Suma referencial · ${areaTexto(total)}` : "";
     for (const id of ["svgPlano", "gisPlano", "limpiarPlano"]) $(`#${id}`).disabled = !predios.size;
     $("#kmzPlano").disabled = !predios.size || generandoKmz;
+    document.dispatchEvent(new Event("predial:poligonos"));
   }
 
   function quitar(id) {
@@ -534,6 +535,7 @@
   $("#gisPlano").addEventListener("click", exportarGeoJSON);
   window.PlanoPredial = {
     cancelarConsulta() { consulta?.abort(); consulta = null; },
+    poligonos() { return [...predios].map(([id,p]) => ({id:"plano/"+id,nombre:p.nombre||p.rol,f:{type:"Feature",properties:{name:p.nombre||p.rol},geometry:p.geometry}})); },
     geometria() { return [...predios.values()].map(p => ({type:"Feature", properties:{name:p.nombre || p.rol}, geometry:p.geometry})); },
     seleccionar(latlng, soloManual = false) {
       if (panel.hidden || (soloManual && !manual)) return false;

@@ -28,7 +28,7 @@
     <section><label>Capas superpuestas (independientes del SII)</label><div class="utm-row"><button id="utmImport">Añadir KML/KMZ/GeoJSON</button><input id="utmFiles" type="file" multiple accept=".kml,.kmz,.geojson,.json" hidden></div>
     <details><summary>Añadir imagen con extensión UTM</summary><p>PNG/JPG orientado al norte, sin rotación. Indica las esquinas en el huso elegido.</p><input id="utmImage" type="file" accept="image/png,image/jpeg,image/webp"><div class="utm-row"><input id="utmMinE" type="number" placeholder="E mínimo"><input id="utmMinN" type="number" placeholder="N mínimo"><input id="utmMaxE" type="number" placeholder="E máximo"><input id="utmMaxN" type="number" placeholder="N máximo"></div><button id="utmImgAdd">Superponer imagen</button></details>
     <div id="utmLayers"></div></section>
-    <section><label>Elementos dibujados</label><div id="utmObjects"></div><div class="utm-row"><button id="utmCsv">CSV UTM</button><button id="utmDxf">DXF UTM</button><button id="utmKmz">KMZ + UTM</button><button id="utmPrint">Imprimir plano</button></div>
+    <section><label>Elementos dibujados</label><div id="utmObjects"></div><button id="utmCorteSuelos" type="button">Cortar por clase de suelo CIREN</button><div class="utm-row"><button id="utmCsv">CSV UTM</button><button id="utmDxf">DXF UTM</button><button id="utmKmz">KMZ + UTM</button><button id="utmPrint">Imprimir plano</button></div>
     <details id="utmPrintSettings"><summary>Configurar impresión cartográfica</summary>
       <label for="utmPrintTitle">Título del plano</label><input id="utmPrintTitle" value="Plano de ubicación" maxlength="100">
       <div class="utm-row"><label for="utmPrintPaper">Papel</label><select id="utmPrintPaper"><option value="A4">A4 horizontal</option><option value="A3">A3 horizontal</option></select></div>
@@ -46,6 +46,9 @@
   const say = text => { $("#utmStatus").textContent = text; };
   const fmt = n => n.toFixed(2);
   const features = [], overlays = [];
+  const corteIds = new WeakMap(); let corteSeq = 0;
+  function corteId(o){if(!corteIds.has(o))corteIds.set(o,++corteSeq);return corteIds.get(o);}
+  function colorCorte(f){const color=f.properties?.color_ciren;return typeof color==="string"&&/^#[0-9a-f]{6}$/i.test(color)?color:null;}
   let mode = "nav", vertices = [], edit = null;
   const draft = L.layerGroup().addTo(mapa);
   const editLayer = L.layerGroup().addTo(mapa);
@@ -108,7 +111,7 @@
   }
   function vector(f){return L.geoJSON(f,{style,interactive:false,pointToLayer:(feature,p)=>{const marker=L.circleMarker(p,{...style,radius:5,fillOpacity:1});const label=feature.properties?.name||feature.properties?.nombre;if(label)marker.bindTooltip(P.esc(label),{permanent:true,direction:"top",opacity:.9});return marker;}});}
   function editableVector(o) {
-    const layer=L.geoJSON(o.f,{style:{...style,interactive:true},interactive:true,bubblingMouseEvents:true,pointToLayer:(feature,p)=>{
+    const layer=L.geoJSON(o.f,{style:{...style,...(colorCorte(o.f)?{color:colorCorte(o.f),fillColor:colorCorte(o.f),fillOpacity:.4}:{}),interactive:true},interactive:true,bubblingMouseEvents:true,pointToLayer:(feature,p)=>{
       const m=L.circleMarker(p,{...style,interactive:true,bubblingMouseEvents:true,radius:6,fillOpacity:1});
       if(feature.properties?.name)m.bindTooltip(P.esc(feature.properties.name),{permanent:true,direction:"top",opacity:.9});
       return m;
@@ -188,7 +191,9 @@
   $("#utmEditSave").onclick=()=>{if(!edit)return;try{
     const error=checkGeometry(edit.type,edit.pts);if(error)throw Error(error);
     const o=edit.o;const newName=$("#utmEditName").value.trim()||o.f.properties.name;
-    o.f={...o.f,properties:{...o.f.properties,name:newName},geometry:editGeometry()};
+    const properties={...o.f.properties,name:newName};
+    if(properties.clase_suelo){properties.clase_suelo_original=properties.clase_suelo;delete properties.clase_suelo;delete properties.area_ha;delete properties.porcentaje;delete properties.color_ciren;properties.modificado_manual=true;}
+    o.f={...o.f,properties,geometry:editGeometry()};
     o.layer.remove();o.layer=editableVector(o);endEdit();say(newName+" actualizado.");
   }catch(e){editHint(e.message);}};
   $("#utmEditDelete").onclick=()=>{if(edit)deleteObject(edit.o);};
@@ -201,7 +206,35 @@
   mapa.on("mousemove",e=>read([e.latlng.lng,e.latlng.lat]));
   mapa.on("moveend",()=>{const c=mapa.getCenter();read([c.lng,c.lat]);});
   $("#utmZone").onchange=()=>{const c=mapa.getCenter();read([c.lng,c.lat]);if(edit)syncEditFields();window.RutasPredial?.refresh();render();};
-  window.TrabajoUTM={dibujando:()=>mode!=="nav"||Boolean(edit),clic(p){if(edit){if(edit.inserting){edit.pts.splice(edit.index+1,0,[p.lng,p.lat]);edit.index++;edit.inserting=false;drawEdit();}return true;}if(mode==="nav")return false;if(mode==="route"){window.RutasPredial?.pick([p.lng,p.lat]);return true;}try{add([p.lng,p.lat]);}catch(e){say(e.message);}return true;}};
+  // Resultados del cortador: convertir partes simples en figuras editables y
+  // conservar polígonos complejos con huecos como una capa vectorial sin pérdidas.
+  function guardarRecortes(fs,nombre){
+    if(edit||vertices.length||mode==="route")throw Error("Termina el dibujo, la ruta o la edición UTM antes de guardar.");
+    const simples=[], complejos=[];
+    for(const f of fs){
+      const ps=f.geometry.type==="MultiPolygon"?f.geometry.coordinates:[f.geometry.coordinates];
+      ps.forEach((coords,i)=>{
+        const part={type:"Feature",properties:{...f.properties,name:f.properties.name+(ps.length>1?" · parte "+(i+1):"")},geometry:{type:"Polygon",coordinates:coords}};
+        // El área de cada parte se volverá a calcular al medir; no copiar el total de la clase.
+        delete part.properties.area_ha;delete part.properties.porcentaje;
+        if(coords.length===1&&coords[0].length<=500)simples.push(part);else complejos.push(part);
+      });
+    }
+    // Evitar que una división de miles de fragmentos sature la lista del editor.
+    if(simples.length>100)complejos.push(...simples.splice(0));
+    for(const f of simples){const o={f,layer:null};o.layer=editableVector(o).addTo(mapa);features.push(o);}
+    if(complejos.length){
+      const layer=L.geoJSON({type:"FeatureCollection",features:complejos},{interactive:false,style:f=>({color:colorCorte(f)||style.color,weight:1.5,fillOpacity:.4})}).addTo(mapa);
+      overlays.push({name:"Recortes CIREN · "+nombre,layer,fs:complejos});
+    }
+    render();say("Recortes CIREN incorporados al trabajo UTM.");return {editables:simples.length,complejos:complejos.length};
+  }
+  function poligonos(){
+    return [...features.map(o=>({id:"utm/"+corteId(o),nombre:o.f.properties?.name,f:o.f})),
+      ...overlays.flatMap(o=>(o.fs||[]).map(f=>({id:"utm-capa/"+corteId(f),nombre:f.properties?.name||f.properties?.nombre||o.name,f})))];
+  }
+  $("#utmCorteSuelos").onclick=()=>window.CorteSuelos?.abrir();
+  window.TrabajoUTM={poligonos,guardarRecortes,dibujando:()=>mode!=="nav"||Boolean(edit),clic(p){if(edit){if(edit.inserting){edit.pts.splice(edit.index+1,0,[p.lng,p.lat]);edit.index++;edit.inserting=false;drawEdit();}return true;}if(mode==="nav")return false;if(mode==="route"){window.RutasPredial?.pick([p.lng,p.lat]);return true;}try{add([p.lng,p.lat]);}catch(e){say(e.message);}return true;}};
   function area(r){const [x,y]=r[0];return Math.abs(r.reduce((s,a,i)=>{const b=r[(i+1)%r.length];return s+(a[0]-x)*(b[1]-y)-(b[0]-x)*(a[1]-y);},0))/2;}
   function pieces(g){if(!g)return [];const c=g.coordinates;switch(g.type){case"Point":return [{p:[c],type:"point"}];case"MultiPoint":return c.map(x=>({p:[x],type:"point"}));case"LineString":return [{p:c,type:"line"}];case"MultiLineString":return c.map(x=>({p:x,type:"line"}));case"Polygon":return c.map((x,i)=>({p:x,type:"poly",hole:i>0}));case"MultiPolygon":return c.flatMap(x=>pieces({type:"Polygon",coordinates:x}));case"GeometryCollection":return g.geometries.flatMap(pieces);default:return [];}}
   function measure(f){try{let a=0,l=0;for(const r of pieces(f.geometry)){const q=r.p.map(xy);if(r.type==="poly")a+=(r.hole?-1:1)*area(q);else if(r.type==="line")for(let i=1;i<q.length;i++)l+=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);else return "E "+fmt(q[0][0])+" N "+fmt(q[0][1]);}return a?fmt(a)+" m² / "+fmt(a/10000)+" ha":fmt(l)+" m";}catch{return "UTM no disponible";}}
@@ -215,6 +248,7 @@
     });
     $("#utmLayers").replaceChildren();
     overlays.forEach((o,i)=>{const row=document.createElement("div");row.className="utm-item";const c=document.createElement("input");c.type="checkbox";c.checked=mapa.hasLayer(o.layer);c.setAttribute("aria-label","Mostrar "+o.name);c.onchange=()=>c.checked?o.layer.addTo(mapa):o.layer.remove();const label=document.createElement("span");label.textContent=o.name;const opacity=document.createElement("input");opacity.type="range";opacity.min=0;opacity.max=1;opacity.step=.05;opacity.value=o.opacity??1;opacity.setAttribute("aria-label","Opacidad "+o.name);opacity.oninput=()=>{o.opacity=+opacity.value;if(o.layer.setOpacity)o.layer.setOpacity(o.opacity);else o.layer.setStyle({opacity:o.opacity,fillOpacity:o.opacity*.14});};const b=document.createElement("button");b.textContent="×";b.onclick=()=>{o.layer.remove();if(o.url)URL.revokeObjectURL(o.url);overlays.splice(i,1);render();};row.append(c,label,opacity,b);$("#utmLayers").append(row);});
+    document.dispatchEvent(new Event("predial:poligonos"));
   }
   async function importFile(file){
     let gj;const ext=file.name.split(".").pop().toLowerCase();
