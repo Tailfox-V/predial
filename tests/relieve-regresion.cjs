@@ -6,7 +6,7 @@ const assert=require('node:assert/strict'), fs=require('fs'), vm=require('vm'), 
 const root=path.resolve(__dirname,'..'),folder=process.env.PREDIAL_TEST_LIBS;
 if(!folder)throw Error('Define PREDIAL_TEST_LIBS con las 3 bibliotecas UMD del visor.');
 global.window=global;global.jsts=require(folder+'/jsts.js');global.proj4=require(folder+'/proj4.js');global.polygonClipping=require(folder+'/polygon-clipping.js');
-for(const f of ['suelos-geometria','suelos-canal','suelos-relieve'])vm.runInThisContext(fs.readFileSync(root+'/web/'+f+'.js','utf8'),{filename:f});
+for(const f of ['suelos-geometria','suelos-canal','suelos-riego','suelos-relieve'])vm.runInThisContext(fs.readFileSync(root+'/web/'+f+'.js','utf8'),{filename:f});
 const v2=SuelosRelieve;
 const crs='+proj=utm +zone=19 +south +datum=WGS84 +units=m +no_defs', origin=[318000,6839250];
 const ll=(x,y)=>proj4(crs,'EPSG:4326',[origin[0]+x,origin[1]+y]);
@@ -14,9 +14,9 @@ const xy=(lon,lat)=>{const a=proj4('EPSG:4326',crs,[lon,lat]);return [a[0]-origi
 const line=(pts)=>({type:'LineString',coordinates:pts.map(p=>ll(...p))});
 const canal=line([[0,0],[1000,0]]);
 const factory=f=>async()=>({elevation:(lon,lat)=>f(...xy(lon,lat)),count:0});
-async function run(name,f,settings={},g=canal){
+async function run(name,f,settings={},g=canal,extra={}){
  const opts={distancia:1000,...settings};
- const r=await v2.generar(g,opts,{samplerFactory:factory(f)});
+ const r=await v2.generar(g,opts,{samplerFactory:factory(f),...extra});
  // area balance and exact corridor subset after roundtrip
  const result=SuelosGeometria.analizar(r.geometry,[],{zone:r.zone});
  assert(Math.abs(result.total-r.m2)<.1,name+' reprojected area');
@@ -52,6 +52,32 @@ async function run(name,f,settings={},g=canal){
  assert(Math.abs(plateauPie.r.m2-1e6)<500);
  const reversedPie=await run('footslope reverse',ravine,{continuidad:'pie',lado:'right',invertir:true});
  assert(Math.abs(reversedPie.r.m2-ravinePie.r.m2)<.1);
+ // Flat valley with crops on BOTH banks. DGA line must prevent
+ // connection to the far bank even though it has extensive crops.
+ const refs=(f,rivers=[])=>({riegoFactory:async()=>({classAt:(lon,lat)=>f(...xy(lon,lat)),rivers:rivers.map(r=>({name:"Río de prueba",coordinates:r.map(p=>ll(...p))})),coverSource:"test",hydroSource:"test",pixelM:10})});
+ const river=[[[ -100,500],[1100,500]]], cover=(x,y)=>y>530?5:y>160&&y<350?5:7;
+ const integrated=await run('river stops other bank',()=>100,{continuidad:'riego',margenRio:20,margenCultivo:100},canal,refs(cover,river));
+ assert(integrated.r.m2>380000&&integrated.r.m2<480000);
+ assert(integrated.r.relieve.celdas_rio>0&&integrated.r.relieve.celdas_cultivo>0);
+ const yMax=a=>Math.max(...a.mp.flat(2).map(p=>p[1]));
+ assert(yMax(integrated)<490);
+ const farmland=await run('crop guides exterior only',()=>100,{continuidad:'riego',margenCultivo:100},canal,refs((x,y)=>y>100&&y<300?5:7));
+ assert(farmland.r.m2>350000&&farmland.r.m2<435000);
+ assert(farmland.r.relieve.celdas_recorte_cultivo>0);
+ assert(farmland.r.m2>2*200000*.9,'non-crop interior preserved');
+ const noCrops=await run('no crop evidence, no invented border',()=>100,{continuidad:'riego'},canal,refs(()=>7));
+ assert(Math.abs(noCrops.r.m2-1e6)<500);
+ const ignoreCrops=await run('optional crop guide disabled',()=>100,{continuidad:'riego',usarCultivos:false},canal,refs((x,y)=>y>100&&y<300?5:7));
+ assert(Math.abs(ignoreCrops.r.m2-1e6)<500);
+ const water=await run('water barrier is never filled',()=>100,{continuidad:'riego'},canal,refs((x,y)=>Math.abs(y-450)<30?1:5));
+ assert(water.r.m2<450000&&water.r.relieve.celdas_agua>0);
+ const reversed=await run('integrated reverse',()=>100,{continuidad:'riego',lado:'right',invertir:true,margenRio:20,margenCultivo:100},canal,refs(cover,river));
+ assert(Math.abs(reversed.r.m2-integrated.r.m2)<.1);
+ // A DGA line ending within the corridor is not bypassable on the section
+ // where it separates the canal from the opposite bank.
+ const partial=await run('river endpoint cannot be bypassed by transverse ray',()=>100,{continuidad:'riego',usarCultivos:false},canal,refs(()=>7,[[[100,400],[900,400]]]));
+ const reader=new jsts.io.GeoJSONReader(),g=reader.read(partial.r.geometry);
+ assert(!g.covers(reader.read({type:"Point",coordinates:ll(500,700)})));
  await assert.rejects(v2.generar(canal,{}, {samplerFactory:factory(()=>NaN)}),/sin datos/);
  let aborted=new AbortController();aborted.abort();await assert.rejects(v2.generar(canal,{}, {signal:aborted.signal,samplerFactory:factory(()=>100)}),{name:'AbortError'});
  console.log('REGRESSION OK');
