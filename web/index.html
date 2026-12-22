@@ -174,17 +174,17 @@
             <label class="corte-check"><input type="checkbox" id="corteRiegoCultivos" checked> Usar extensión de cultivos como guía exterior</label>
             <label for="corteRiegoMargenCultivo">Margen adicional al borde agrícola (m)</label>
             <input id="corteRiegoMargenCultivo" type="number" min="0" max="500" step="20" value="100">
-            <label class="corte-check"><input type="checkbox" id="corteRiegoMostrarRios"> Mostrar ejes de ríos DGA</label>
+            <label class="corte-check"><input type="checkbox" id="corteRiegoMostrarRios"> Mostrar ejes de ríos DGA (guía azul)</label>
             <p class="corte-nota">El canal limita un lado; los ríos DGA y el agua detectada impiden avanzar a la otra ribera. Los cultivos orientan el borde, sin eliminar otras clases de suelo interiores. Referencias: <a href="https://livingatlas.arcgis.com/landcoverexplorer/" target="_blank" rel="noopener">Sentinel-2 LULC 2025 (10 m; Impact Observatory, Microsoft, Esri)</a> y <a href="https://ideserver.sma.gob.cl/arcgis/rest/services/IDE/Recursos_hidricos_glaciares/MapServer/2" target="_blank" rel="noopener">Red de drenajes DGA (2012)</a>. El eje del río no sustituye un levantamiento de ribera.</p>
           </div>
           <label for="corteRelieveFuente">Modelo de elevación</label>
           <select id="corteRelieveFuente"><option value="auto">Automático · Copernicus / SRTM de respaldo</option><option value="copernicus">Copernicus GLO-30</option><option value="srtm">SRTM / Mapzen</option></select>
           <label for="corteRelieveDetalle">Detalle de la malla</label>
           <select id="corteRelieveDetalle"><option value="auto">Fina automática (desde 20 m)</option><option value="30">Estándar (desde 30 m)</option></select>
-          <label class="corte-check"><input type="checkbox" id="corteRelieveMostrarAlcance"> Mostrar corredor máximo de búsqueda</label>
+          <label class="corte-check"><input type="checkbox" id="corteRelieveMostrarAlcance"> Mostrar corredor de búsqueda (guía amarilla, no área de riego)</label>
           <button type="button" id="corteGenerarRelieve">Delimitar automáticamente el área</button>
           <button type="button" id="corteGuardarRelieve" disabled>Guardar límite estimado en UTM</button>
-          <p class="corte-nota">Pie de monte reconoce pendientes a dos escalas y rechaza pasos estrechos hacia quebradas. Solo recupera huecos interiores de hasta 1 ha si su cota y desnivel son compatibles. Reduce la anchura si faltan sectores de valle estrechos. Copernicus y SRTM tienen resolución de origen aproximada de 30 m; el área es referencial.</p>
+          <p class="corte-nota">Pie de monte comprueba pendientes a dos escalas y el perfil transversal desde la cota local del canal. No permite rodear una ladera, cruzar al otro lado ni reconstruir barreras en la limpieza. El contorno celeste es el resultado; las guías no forman parte de su superficie. Reduce la anchura si faltan sectores de valle estrechos. Copernicus y SRTM tienen resolución de origen aproximada de 30 m; el área es referencial.</p>
           <p class="corte-nota" id="corteCopernicusCredito" hidden>produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved. <a href="https://registry.opendata.aws/copernicus-dem/" target="_blank" rel="noopener">Fuente DEM</a></p>
         </div>
         <label for="corteLado">Lado desde inicio hacia fin del canal</label>
@@ -310,10 +310,11 @@
 <script src="suelos-canal.js?v=2"></script>
 <script src="https://cdn.jsdelivr.net/npm/geotiff@2.1.3/dist-browser/geotiff.js"></script>
 <script src="suelos-riego.js?v=1"></script>
-<script src="suelos-relieve.js?v=4"></script>
-<script src="suelos-corte.js?v=8"></script>
+<script src="suelos-relieve.js?v=5"></script>
+<script src="suelos-corte.js?v=9"></script>
 </body>
 </html>
+
 
 
 

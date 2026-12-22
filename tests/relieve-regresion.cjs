@@ -78,7 +78,27 @@ async function run(name,f,settings={},g=canal,extra={}){
  const partial=await run('river endpoint cannot be bypassed by transverse ray',()=>100,{continuidad:'riego',usarCultivos:false},canal,refs(()=>7,[[[100,400],[900,400]]]));
  const reader=new jsts.io.GeoJSONReader(),g=reader.read(partial.r.geometry);
  assert(!g.covers(reader.read({type:"Point",coordinates:ll(500,700)})));
+ // A low flat terrace beyond a finite mountain ridge must not be included
+ // by going around the ends of the ridge. This is distinct from a narrow ravine.
+ const ridgeEnds=(x,y)=>100+Math.max(0,35-Math.abs(y-320)*.65)*Math.min(1,Math.max(0,Math.min(x-150,850-x)/60));
+ const behind=await run('transverse ridge with open ends',ridgeEnds,{continuidad:'pie',anchoValle:80});
+ const behindPolygon=reader.read(behind.r.geometry);
+ assert(!behindPolygon.covers(reader.read({type:"Point",coordinates:ll(500,700)})));
+ assert(behindPolygon.covers(reader.read({type:"Point",coordinates:ll(500,180)})));
+ assert(behind.r.relieve.celdas_perfil_transversal>0);
+ // A gentle transverse grade below the permitted local height retains the valley.
+ const gentle=await run('gentle rising valley', (x,y)=>100+x*.015+y*.01,{continuidad:'pie'});
+ assert(gentle.r.zone===19&&gentle.r.epsg===32719);
+ assert(gentle.r.m2>980000);
+ // End cuts on a straight line and lateral inversion must be exact in UTM.
+ for(const p of gentle.mp.flat(2)){assert(p[0]>=-.01&&p[0]<=1000.01);assert(p[1]>=-.01);}
+ const opposite=await run('transverse ridge reversed',ridgeEnds,{continuidad:'pie',anchoValle:80,lado:'right',invertir:true});
+ assert(Math.abs(opposite.r.m2-behind.r.m2)<.1);
+ // Water without a DGA centerline is still a transverse barrier.
+ const partialWater=await run('isolated water cannot be bypassed',()=>100,{continuidad:'riego',usarCultivos:false},canal,refs((x,y)=>x>150&&x<850&&Math.abs(y-420)<40?1:7));
+ assert(!reader.read(partialWater.r.geometry).covers(reader.read({type:"Point",coordinates:ll(500,700)})));
  await assert.rejects(v2.generar(canal,{}, {samplerFactory:factory(()=>NaN)}),/sin datos/);
  let aborted=new AbortController();aborted.abort();await assert.rejects(v2.generar(canal,{}, {signal:aborted.signal,samplerFactory:factory(()=>100)}),{name:'AbortError'});
  console.log('REGRESSION OK');
 })().catch(e=>{console.error(e);process.exitCode=1});
+
