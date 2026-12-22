@@ -120,7 +120,14 @@
           elegirComuna(c);
         });
       },
-    }).addTo(mapa);
+    });
+    sincronizarContornos();
+  }
+  function sincronizarContornos() {
+    if (!contornos) return;
+    const visible = estado.siiVisible || estado.consultaRol;
+    if (visible && !mapa.hasLayer(contornos)) contornos.addTo(mapa);
+    else if (!visible && mapa.hasLayer(contornos)) mapa.removeLayer(contornos);
   }
   const refrescarContornos = () => contornos && contornos.setStyle(estiloContorno);
 
@@ -157,10 +164,11 @@
   estado.siiVisible = true;
   estado.consultaRol = true;
   function fijarSII(visible) {
-    estado.siiVisible = visible; actualizarCapas(); actualizarAviso();
+    estado.siiVisible = visible; sincronizarContornos(); actualizarCapas(); actualizarAviso();
   }
   function fijarConsultaRol(activa) {
     estado.consultaRol = activa;
+    sincronizarContornos();
     if (!activa) { cerrarFicha(); window.PlanoPredial?.cancelarConsulta(); }
     actualizarAviso();
   }
@@ -1128,4 +1136,5 @@
   // Funciones compartidas con capa.js (importación de KML/KMZ)
   window.Predial = { mapa, estado, fijarSII, fijarConsultaRol, api, llamar, consultar, comunasEnPunto, abrirFicha, cerrarFicha, pintarEstado, paddingVista, esc, clp, num, titulo, $ };
 })();
+
 

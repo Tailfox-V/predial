@@ -9,12 +9,13 @@
   panel.id = "utmPanel"; panel.hidden = true;
   panel.innerHTML = `<header><strong>Trabajo topográfico UTM</strong><button id="utmClose" aria-label="Cerrar">×</button></header>
     <section><label for="utmZone">Sistema WGS84 (metros)</label><select id="utmZone"><option value="19">19 Sur · EPSG:32719</option><option value="18">18 Sur · EPSG:32718</option><option value="17">17 Sur · EPSG:32717</option><option value="12">12 Sur · EPSG:32712</option></select>
-    <div class="utm-row"><button id="utmNav" aria-pressed="true">Navegar</button><button id="utmPoint">Punto</button><button id="utmLine">Línea</button><button id="utmPoly">Polígono</button></div>
+    <div class="utm-row"><button id="utmNav" aria-pressed="true">Navegar</button><button id="utmPoint">Punto</button><button id="utmLine">Línea</button><button id="utmPoly">Polígono</button><button id="utmRoute" aria-pressed="false">Ruta vial</button></div>
     <p id="utmStatus" role="status">Elige una herramienta de dibujo.</p>
     <label for="utmName">Nombre</label><input id="utmName" placeholder="PR1 / Contorno / Canal">
     <div class="utm-row"><input id="utmE" type="number" step="0.01" placeholder="Este (m)" aria-label="Este UTM"><input id="utmN" type="number" step="0.01" placeholder="Norte (m)" aria-label="Norte UTM"></div>
     <div class="utm-row"><button id="utmAdd">Agregar vértice UTM</button><button id="utmGo">Ir a coordenada</button></div>
     <div class="utm-row"><button id="utmUndo" disabled>Deshacer</button><button id="utmFinish" disabled>Terminar</button><button id="utmCancel">Cancelar</button></div></section>
+    <section id="utmRoutePanel" hidden></section>
     <section id="utmEditor" hidden>
       <header><strong>Editar elemento</strong><button id="utmEditCancel" type="button">Cancelar</button></header>
       <p id="utmEditHint" role="status">Arrastra un vértice o selecciónalo en la lista.</p>
@@ -63,24 +64,25 @@
     if(edit) endEdit();
     if(vertices.length && !confirm("¿Descartar los vértices sin terminar?")) return false;
     vertices=[]; mode=next; draft.clearLayers();
+    window.RutasPredial?.active(next==="route");
     if(next!=="nav") rol(false);
     document.body.classList.toggle("utm-drawing",next!=="nav");
-    for(const [id,m] of [["#utmNav","nav"],["#utmPoint","point"],["#utmLine","line"],["#utmPoly","poly"]]) btn(id,m===mode);
+    for(const [id,m] of [["#utmNav","nav"],["#utmPoint","point"],["#utmLine","line"],["#utmPoly","poly"],["#utmRoute","route"]]) btn(id,m===mode);
     updateDraft(); return true;
   }
-  for(const [id,m] of [["#utmNav","nav"],["#utmPoint","point"],["#utmLine","line"],["#utmPoly","poly"]]) $(id).onclick=()=>setMode(m);
+  for(const [id,m] of [["#utmNav","nav"],["#utmPoint","point"],["#utmLine","line"],["#utmPoly","poly"],["#utmRoute","route"]]) $(id).onclick=()=>setMode(m);
   function updateDraft(){
     draft.clearLayers();
     const pts=vertices.map(([x,y])=>[y,x]);
     if(pts.length>1) (mode==="poly"&&pts.length>2?L.polygon(pts,style):L.polyline(pts,style)).addTo(draft);
     for(const p of pts)L.circleMarker(p,{...style,radius:4,fillOpacity:1}).addTo(draft);
     $("#utmUndo").disabled=!pts.length;
-    $("#utmFinish").disabled=mode==="nav"||pts.length<(mode==="poly"?3:mode==="line"?2:1);
-    say(mode==="nav"?"Navegación libre. Activa Consulta rol si la necesitas.":mode==="point"?"Pulsa en el mapa o introduce E/N.":pts.length+" vértices · pulsa el mapa o agrega coordenadas UTM.");
+    $("#utmFinish").disabled=mode==="nav"||mode==="route"||pts.length<(mode==="poly"?3:mode==="line"?2:1);
+    say(mode==="route"?"Selecciona origen, destino o parada; marca en el mapa o introduce E/N.":mode==="nav"?"Navegación libre. Activa Consulta rol si la necesitas.":mode==="point"?"Pulsa en el mapa o introduce E/N.":pts.length+" vértices · pulsa el mapa o agrega coordenadas UTM.");
   }
   function validInput(e,n){if(!Number.isFinite(e)||!Number.isFinite(n)||e<100000||e>900000||n<0||n>10000000) throw Error("Coordenadas UTM inválidas."); return ll([e,n]);}
   function coordInput(){if(!$("#utmE").value.trim()||!$("#utmN").value.trim())throw Error("Completa Este y Norte.");return validInput(+$("#utmE").value,+$("#utmN").value);}
-  function add(c){if(edit){say("Termina la edición activa primero.");return;}if(c[1]>0||c[1]<-80){say("Punto fuera de UTM Sur.");return;}if(mode==="nav") {say("Selecciona Punto, Línea o Polígono.");return;} if(vertices.some(v=>v[0]===c[0]&&v[1]===c[1]))return; vertices.push(c);if(mode==="point") finish();else updateDraft();}
+  function add(c){if(mode==="route"){window.RutasPredial?.pick(c);return;}if(edit){say("Termina la edición activa primero.");return;}if(c[1]>0||c[1]<-80){say("Punto fuera de UTM Sur.");return;}if(mode==="nav") {say("Selecciona Punto, Línea o Polígono.");return;} if(vertices.some(v=>v[0]===c[0]&&v[1]===c[1]))return; vertices.push(c);if(mode==="point") finish();else updateDraft();}
   function geometryOf(type, pts) {
     return type==="point"?{type:"Point",coordinates:pts[0].slice()}:type==="line"?{type:"LineString",coordinates:pts.map(p=>p.slice())}:{type:"Polygon",coordinates:[[...pts.map(p=>p.slice()),pts[0].slice()]]};
   }
@@ -198,8 +200,8 @@
   function read(c){try{if(c[1]>0||c[1]<-80){$("#utmRead").textContent="Fuera de UTM Sur";return;}const [e,n]=xy(c);$("#utmRead").textContent=zone()+"S · E "+fmt(e)+" · N "+fmt(n);}catch{}}
   mapa.on("mousemove",e=>read([e.latlng.lng,e.latlng.lat]));
   mapa.on("moveend",()=>{const c=mapa.getCenter();read([c.lng,c.lat]);});
-  $("#utmZone").onchange=()=>{const c=mapa.getCenter();read([c.lng,c.lat]);if(edit)syncEditFields();render();};
-  window.TrabajoUTM={dibujando:()=>mode!=="nav"||Boolean(edit),clic(p){if(edit){if(edit.inserting){edit.pts.splice(edit.index+1,0,[p.lng,p.lat]);edit.index++;edit.inserting=false;drawEdit();}return true;}if(mode==="nav")return false;try{add([p.lng,p.lat]);}catch(e){say(e.message);}return true;}};
+  $("#utmZone").onchange=()=>{const c=mapa.getCenter();read([c.lng,c.lat]);if(edit)syncEditFields();window.RutasPredial?.refresh();render();};
+  window.TrabajoUTM={dibujando:()=>mode!=="nav"||Boolean(edit),clic(p){if(edit){if(edit.inserting){edit.pts.splice(edit.index+1,0,[p.lng,p.lat]);edit.index++;edit.inserting=false;drawEdit();}return true;}if(mode==="nav")return false;if(mode==="route"){window.RutasPredial?.pick([p.lng,p.lat]);return true;}try{add([p.lng,p.lat]);}catch(e){say(e.message);}return true;}};
   function area(r){const [x,y]=r[0];return Math.abs(r.reduce((s,a,i)=>{const b=r[(i+1)%r.length];return s+(a[0]-x)*(b[1]-y)-(b[0]-x)*(a[1]-y);},0))/2;}
   function pieces(g){if(!g)return [];const c=g.coordinates;switch(g.type){case"Point":return [{p:[c],type:"point"}];case"MultiPoint":return c.map(x=>({p:[x],type:"point"}));case"LineString":return [{p:c,type:"line"}];case"MultiLineString":return c.map(x=>({p:x,type:"line"}));case"Polygon":return c.map((x,i)=>({p:x,type:"poly",hole:i>0}));case"MultiPolygon":return c.flatMap(x=>pieces({type:"Polygon",coordinates:x}));case"GeometryCollection":return g.geometries.flatMap(pieces);default:return [];}}
   function measure(f){try{let a=0,l=0;for(const r of pieces(f.geometry)){const q=r.p.map(xy);if(r.type==="poly")a+=(r.hole?-1:1)*area(q);else if(r.type==="line")for(let i=1;i<q.length;i++)l+=Math.hypot(q[i][0]-q[i-1][0],q[i][1]-q[i-1][1]);else return "E "+fmt(q[0][0])+" N "+fmt(q[0][1]);}return a?fmt(a)+" m² / "+fmt(a/10000)+" ha":fmt(l)+" m";}catch{return "UTM no disponible";}}
@@ -227,7 +229,7 @@
   $("#utmImport").onclick=()=>$("#utmFiles").click();
   $("#utmFiles").onchange=async e=>{for(const f of e.target.files){try{await importFile(f);}catch(err){say(f.name+": "+err.message);}}e.target.value="";};
   $("#utmImgAdd").onclick=()=>{try{const f=$("#utmImage").files[0];if(!f)throw Error("Selecciona una imagen.");const inputs=["#utmMinE","#utmMinN","#utmMaxE","#utmMaxN"].map(x=>$(x).value);if(inputs.some(x=>!x.trim()))throw Error("Completa las cuatro coordenadas.");const [e,n,E,N]=inputs.map(Number);if(E<=e||N<=n)throw Error("La extensión UTM debe ser creciente.");const corners=[[e,n],[E,n],[e,N],[E,N]].map(c=>validInput(...c)).map(([x,y])=>[y,x]);const bounds=L.latLngBounds(corners);const url=URL.createObjectURL(f);const layer=L.imageOverlay(url,bounds,{pane:"utmRaster",interactive:false,opacity:.8}).addTo(mapa);overlays.push({name:f.name,layer,url,opacity:.8});mapa.fitBounds(bounds,{maxZoom:18});render();say("Imagen superpuesta (ajuste rectangular aproximado).");}catch(e){say(e.message);}};
-  function all(){return [...features.map(o=>o.f),...overlays.filter(o=>o.fs&&mapa.hasLayer(o.layer)).flatMap(o=>o.fs),...(window.PlanoPredial?.geometria()||[])];}
+  function all(){return [...features.map(o=>o.f),...(window.RutasPredial?.geometria()||[]),...overlays.filter(o=>o.fs&&mapa.hasLayer(o.layer)).flatMap(o=>o.fs),...(window.PlanoPredial?.geometria()||[])];}
   const name=f=>String(f.properties?.name||f.properties?.nombre||"Elemento");
   const csvCell=x=>'"'+String(x).replaceAll('"','""')+'"';
   function rows(fs){return [["Elemento","Tipo","Parte","Vértice","Este_m","Norte_m","EPSG"],...fs.flatMap(f=>pieces(f.geometry).flatMap((r,i)=>r.p.map((c,j)=>[name(f),r.type,i+1,j+1,...xy(c).map(fmt),32700+zone()])))].map(r=>r.map(csvCell).join(";")).join("\r\n");}
@@ -250,7 +252,7 @@
     try{
       if(edit)throw Error("Guarda o cancela la edición antes de imprimir.");
       if(typeof proj4!=="function"||!window.PredialPrint)throw Error("Impresión UTM no disponible.");
-      const fs=all(),items=fs.map((f,i)=>({name:name(f),color:window.PredialPrint.colors[i%window.PredialPrint.colors.length],parts:pieces(f.geometry).map(r=>({...r,q:r.p.map(xy)}))})).filter(i=>i.parts.length);
+      const fs=all(),items=fs.map((f,i)=>({name:name(f),source:f.properties?.source,color:window.PredialPrint.colors[i%window.PredialPrint.colors.length],parts:pieces(f.geometry).map(r=>({...r,q:r.p.map(xy)}))})).filter(i=>i.parts.length);
       let view=null;
       if($("#utmPrintExtent").value==="view"||!items.length){
         const b=mapa.getBounds();view=[b.getNorthWest(),b.getNorthEast(),b.getSouthWest(),b.getSouthEast()].map(p=>xy([p.lng,p.lat]));
@@ -258,7 +260,9 @@
       await window.PredialPrint.open({title:$("#utmPrintTitle").value.trim()||"Plano de ubicación",paper:$("#utmPrintPaper").value,epsg:32700+zone(),items,view,detailIndex:Number($("#utmPrintDetail").value),sat:$("#utmPrintSatellite").checked,grid:$("#utmPrintGrid").checked});
     }catch(e){say(e.message);}
   };
+  window.RutasPredial?.init({mapa,xy,zone,download,changed:()=>{if($("#utmPrintSettings").open)printOptions();}});
   updateDraft();render();const c=mapa.getCenter();read([c.lng,c.lat]);
 })();
+
 
 

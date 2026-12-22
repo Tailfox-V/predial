@@ -32,3 +32,18 @@ body.utm-drawing #mapa,body.utm-drawing #mapa .leaflet-interactive{cursor:crossh
 #utmPrintSettings label{display:block;margin:5px 0}
 #utmPrintSettings .utm-row{justify-content:space-between}
 #utmPrintSettings input:not([type=checkbox]),#utmPrintDetail{width:100%}
+
+#utmRoutePanel{border:1px solid #36adff;padding:10px;background:var(--tinta)}
+#utmRoutePanel[hidden],#rutaResult[hidden]{display:none}
+#utmRoutePanel header{color:#36adff}
+.ruta-point{display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 0;border-bottom:1px solid var(--linea-fuerte);font-size:11px;overflow-wrap:anywhere}
+#rutaPoints{margin:6px 0}
+#rutaSummary{padding:8px;margin:8px 0;background:#143b57;color:#e4f4ff;font-weight:600}
+#rutaSteps{max-height:270px;overflow:auto;margin-top:8px}
+#utmPanel .ruta-step{display:block;text-align:left;width:100%;border:0;border-bottom:1px solid var(--linea-fuerte);padding:8px 5px;background:transparent}
+.ruta-step strong,.ruta-step span{display:block}
+.ruta-step span{font-size:10px;color:var(--papel-2);margin-top:4px}
+.ruta-marker{border:2px solid white;border-radius:50%;display:grid!important;place-items:center;color:white;font:bold 13px Arial;box-shadow:0 1px 5px #0009;background:#2563eb}
+.ruta-marker.a{background:#198754}.ruta-marker.b{background:#c23939}.ruta-marker.via{background:#2563eb}
+#utmRoutePanel .ruta-source{font-size:10px;line-height:1.4}
+.ruta-source a{color:#7dc9ff}
