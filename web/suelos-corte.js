@@ -68,7 +68,7 @@
       $("#corteCanalInfo").textContent="Longitud: "+fmtM.format(c.longitud)+" m · "+c.partes.length+" tramo(s) · "+(c.modo==="relieve"?(c.relieve.continuidad==="riego"?"Área integrada estimada: ":"Área estimada por relieve: "):c.modo==="area"?"Área conservada: ":"Franja: ")+fmt.format(c.m2/10000)+" ha · UTM "+c.zone+"S"+(c.modo==="area"?" · Límite original: "+fmt.format(c.areaOriginal/10000)+" ha · Lado descartado: "+fmt.format(c.otherArea/10000)+" ha"+(c.without>.01?" · No colindante: "+fmt.format(c.without/10000)+" ha":""):"")+(c.modo==="relieve"?" · Malla: "+c.relieve.paso_m+" m · Alcance: "+fmtM.format(c.relieve.distancia_max_m)+" m · Excluida del corredor: "+fmt.format(c.otherArea/10000)+" ha"+(c.relieve.sin_datos?" · "+c.relieve.sin_datos+" celdas sin datos excluidas":"")+
         " · "+c.relieve.partes+" parte(s) · "+c.relieve.celdas_reparadas+" celdas corregidas"+
         " · DEM: "+(c.relieve.fuente.includes("Copernicus")?"Copernicus GLO-30":"SRTM")+(c.relieve.respaldo?" (respaldo)":"")+
-        (["pie","riego"].includes(c.relieve.continuidad)?" · Pie de monte: "+fmtM.format(c.relieve.ancho_valle_m)+" m · "+(c.relieve.celdas_pie_monte+c.relieve.celdas_quebradas+c.relieve.celdas_filtro_anchura)+" celdas excluidas por relieve amplio":"")+
+        (["pie","riego"].includes(c.relieve.continuidad)?" · Pie de monte: "+fmtM.format(c.relieve.ancho_valle_m)+" m · "+(c.relieve.celdas_pie_monte+c.relieve.celdas_quebradas+c.relieve.celdas_filtro_anchura+(c.relieve.celdas_perfil_transversal||0))+" celdas excluidas por relieve y continuidad transversal":"")+
         (c.relieve.continuidad==="riego"?" · Ríos DGA: "+(c.relieve.rios.join(", ")||"ninguno en corredor")+" · "+(c.relieve.celdas_rio+c.relieve.celdas_agua)+" celdas excluidas por agua/río · "+c.relieve.celdas_cultivo+" celdas de cultivos · "+(c.relieve.usar_cultivos?(c.relieve.estaciones_cultivo?c.relieve.celdas_recorte_cultivo+" celdas ajustadas por borde agrícola":"Sin evidencia agrícola suficiente: solo relieve y río"):"Guía agrícola desactivada"):"")+
         (c.relieve.alcanza_limite?" · ⚠ La superficie toca el alcance máximo; amplíalo si falta valle.":" · No alcanza el límite máximo."):"");
       $("#corteCentrarCanal").disabled=false;
@@ -76,8 +76,8 @@
       guide=L.layerGroup();
       if(c.limite&&(c.modo!=="relieve"||mostrarAlcance.checked))L.geoJSON(c.limite,{interactive:false,style:{color:"#f9da87",weight:2,fill:false,dashArray:"5 5"}}).addTo(guide);
       if(mostrarRios.checked&&c.referenciasRiego)L.geoJSON(c.referenciasRiego,{interactive:false,style:{color:"#368bff",weight:3,opacity:.85,dashArray:"8 4"}}).addTo(guide);
-      L.geoJSON(c.geometry,{interactive:false,style:{color:"#62e4ff",weight:2,fillColor:"#62e4ff",fillOpacity:.12,dashArray:"6 4"}}).addTo(guide);
-      L.geoJSON(c.eje,{interactive:false,style:{color:"#24d5ff",weight:3,opacity:1,dashArray:"4 4"}}).addTo(guide);
+      L.geoJSON(c.geometry,{interactive:false,style:{color:"#62e4ff",weight:2,fillColor:"#62e4ff",fillOpacity:c.modo==="relieve"?.18:.12,...(c.modo==="relieve"?{}:{dashArray:"6 4"})}}).addTo(guide);
+      L.geoJSON(c.eje,{interactive:false,style:{color:c.modo==="relieve"?"#ffffff":"#24d5ff",weight:c.modo==="relieve"?2:3,opacity:1,dashArray:"4 4"}}).addTo(guide);
       c.partes.slice(0,20).forEach((p,i)=>{
         for(const [key,txt,col] of [["inicio","Inicio","#49c96c"],["fin","Fin","#ff9c45"]]){
           const pos=p[key],suffix=canalCache.data.partes.length>1?" "+(i+1):"";
@@ -323,4 +323,5 @@
   };
   refresh();
 })();
+
 

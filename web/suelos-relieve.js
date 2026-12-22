@@ -3,7 +3,7 @@
 ((root)=>{
   "use strict";
   const SOURCE="Mapzen Terrain Tiles / SRTM (AWS Open Data)",ZOOM=13,SIZE=256;
-  const VERSION="4.0", COP_SOURCE="Copernicus DEM GLO-30 (DSM, AWS Open Data, edición 2021)";
+  const VERSION="5.0", COP_SOURCE="Copernicus DEM GLO-30 (DSM, AWS Open Data, edición 2021)";
   const COP_CREDIT="produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.";
   const tiles=new Map(), url="https://s3.amazonaws.com/elevation-tiles-prod/terrarium/";
   const geom=mp=>mp.length===1?{type:"Polygon",coordinates:mp[0]}:{type:"MultiPolygon",coordinates:mp};
@@ -219,10 +219,10 @@
       // un empate exacto favorece el lado elegido, no el orden del KMZ.
       for(let r=step*2;;r=Math.min(r*2,distancia+step*4)){
         for(let it=index.query(new Envelope(x-r,x+r,y-r,y+r)).iterator();it.hasNext();){
-          const s=it.next(),t=Math.max(0,Math.min(1,((x-s.a[0])*s.dx+(y-s.a[1])*s.dy)/s.l2));
+          const s=it.next(),along=((x-s.a[0])*s.dx+(y-s.a[1])*s.dy)/s.l2,t=Math.max(0,Math.min(1,along));
           const qx=s.a[0]+t*s.dx,qy=s.a[1]+t*s.dy,d2=(x-qx)**2+(y-qy)**2;
           const signed=(s.dx*(y-qy)-s.dy*(x-qx))/s.len*wanted;
-          if(!best||d2<best.d2-1e-8||(Math.abs(d2-best.d2)<=1e-8&&signed>best.signed))best={qx,qy,d2,signed,s,t};
+          if(!best||d2<best.d2-1e-8||(Math.abs(d2-best.d2)<=1e-8&&signed>best.signed))best={qx,qy,d2,signed,s,t,along};
         }
         if(best&&best.d2<=r*r)return best;
         if(r>=distancia+step*4)break;
@@ -300,9 +300,10 @@
       if(k%24===0){progress("Muestreando cotas · "+Math.max(0,k)+"/"+ny+" filas…");await breathe();}
     }
     const inside=scanMask(mp,x0,y0,step,nx,ny),eligible=new Uint8Array(N),chosen=new Uint8Array(N),repair=new Uint8Array(N),holeOK=new Uint8Array(N),edge=new Uint8Array(N),queue=new Int32Array(N),distances=new Float32Array(N),centerZ=new Float32Array(N);
+    const hard=new Uint8Array(N),rayX=new Float32Array(N),rayY=new Float32Array(N),localHeight=new Float32Array(N);
     const cropMask=integrado?new Uint8Array(N):null, station=integrado?new Int32Array(N):null, profileIndex=integrado?new Int32Array(N):null, restored=integrado?new Uint8Array(N):null;
     let rioCells=0,aguaCells=0,coverMissing=0,coverCount=0,cropCells=0,cropTrim=0,cropStations=0,canalRestored=0;
-    let tail=0,head=0,missing=0,seedCount=0,validCount=0,wrongSide=0,steep=0,high=0,maxReach=0,nearLimit=0,filled=0,edgeCells=0,macroRejected=0,ravines=0,filtered=0;
+    let tail=0,head=0,missing=0,seedCount=0,validCount=0,wrongSide=0,steep=0,high=0,maxReach=0,nearLimit=0,filled=0,edgeCells=0,macroRejected=0,ravines=0,filtered=0,transverseRejected=0,endRejected=0;
     const maxGrade=normal?pendiente*1.35:pendiente*1.10;
     for(let k=0;k<ny;k++){
       abort(signal);
@@ -316,26 +317,29 @@
         }
         const center=(k+pad)*stride+i+pad,zz=z[center];centerZ[idx]=zz;
         const n=[z[center-stride-1],z[center-stride],z[center-stride+1],z[center-1],zz,z[center+1],z[center+stride-1],z[center+stride],z[center+stride+1]];
-        if(!n.every(Number.isFinite)){if(inside[idx])missing++;continue;}
+        if(!n.every(Number.isFinite)){if(inside[idx]){missing++;hard[idx]=1;}continue;}
         const h=nearest(x,y);if(!h)continue;
-        const d=Math.sqrt(h.d2),near=d<=step*(integrado?1.45:.95);
+        const d=Math.sqrt(h.d2),near=d<=step*.95;
         if(!inside[idx]&&d>step*.9)continue;
-        const canalZ=canalHeight(h);if(!Number.isFinite(canalZ)){if(inside[idx])missing++;continue;}
+        const canalZ=canalHeight(h);if(!Number.isFinite(canalZ)){if(inside[idx]){missing++;hard[idx]=1;}continue;}
         if(inside[idx])validCount++;
         const dx=(n[2]+2*n[5]+n[8]-n[0]-2*n[3]-n[6])/(8*step);
         const dy=(n[6]+2*n[7]+n[8]-n[0]-2*n[1]-n[2])/(8*step);
         const slope=100*Math.hypot(dx,dy),height=zz-canalZ;
         // Aun dentro de la unión de franjas de canales sinuosos, no admitir
         // una celda al margen contrario de su eje más próximo.
-        if(inside[idx]&&h.signed < -1e-5){wrongSide++;continue;}
-        if(height>altura){if(inside[idx])high++;continue;}
+        if(inside[idx]&&h.signed < -1e-5){wrongSide++;hard[idx]=1;continue;}
+        // Los extremos de cada tramo tienen corte plano, no abanicos.
+        if(inside[idx]&&((h.s.at===0&&h.along < -1e-7)||(h.s.at+h.s.len>=h.s.profile.chain.at(-1)-1e-6&&h.along>1+1e-7))){endRejected++;hard[idx]=1;continue;}
+        if(height>altura){if(inside[idx]){high++;hard[idx]=1;}continue;}
+        rayX[idx]=h.qx;rayY[idx]=h.qy;localHeight[idx]=canalZ;
         distances[idx]=d;
         if(integrado){
           const p=unproject([x,y]),centerClass=reference.classAt(...p);
           if(inside[idx]){coverCount++;if(!centerClass||centerClass===10)coverMissing++;}
           const classes=[centerClass,...[[step*.25,0],[-step*.25,0],[0,step*.25],[0,-step*.25]].map(([a,b])=>reference.classAt(...unproject([x+a,y+b])))];
-          if(riverBlocked(x,y,h)){if(inside[idx])rioCells++;continue;}
-          if(classes.includes(1)){if(inside[idx])aguaCells++;continue;}
+          if(riverBlocked(x,y,h)){if(inside[idx]){rioCells++;hard[idx]=1;}continue;}
+          if(classes.includes(1)){if(inside[idx]){aguaCells++;hard[idx]=1;}continue;}
           if(inside[idx]){
             cropMask[idx]=centerClass===5||classes.filter(c=>c===5).length>=2?1:0;
             const p=h.s.profile;
@@ -356,24 +360,55 @@
             const wall=Math.max(8,pendiente*length/100*.8);
             if(up-zz>wall&&down-zz>wall)incised=true;
           }
-          if(incised){ravines++;continue;}
-          if(slope>pendiente*.55&&broad>pendiente*1.15){macroRejected++;continue;}
+          if(incised){ravines++;hard[idx]=1;continue;}
+          // Gradiente firmado en dirección canal -> terreno, no pendiente
+          // longitudinal del valle. Detecta el comienzo de la subida sostenida.
+          const crossSlope=100*(dx*(x-h.qx)+dy*(y-h.qy))/Math.max(d,1e-6);
+          if((crossSlope>pendiente*.55&&broad>pendiente*.95)||(slope>pendiente*.55&&broad>pendiente*1.15)){macroRejected++;hard[idx]=1;continue;}
         }
-        if(pie&&inside[idx]&&slope<=Math.max(30,pendiente*1.8))holeOK[idx]=1;
+
         const bankLimit=normal?Math.max(pendiente,Math.min(35,pendiente*1.6)):pendiente;
-        if(!inside[idx]){if(slope<=bankLimit||integrado&&d<=step*.75)edge[idx]=1;continue;}
-        if(slope>(near?bankLimit:pendiente)&&!(integrado&&d<=step*1.45)){
+        if(!inside[idx]){if(slope<=bankLimit)edge[idx]=1;continue;}
+        if(slope>(near?bankLimit:pendiente)){
           steep++;
           // En modo normal solo pequeños huecos INTERIORES y con cota válida
           // podrían repararse. Nunca se usa esa tolerancia para abrir pasos.
-          if(normal&&slope<=pendiente*(pie?1.35:1.2))repair[idx]=1;
+          if(normal&&slope<=pendiente*(pie?1.35:1.2)){repair[idx]=1;holeOK[idx]=1;}else hard[idx]=1;
           continue;
         }
-        eligible[idx]=1;
-        if(near){chosen[idx]=1;queue[tail++]=idx;seedCount++;}
+        eligible[idx]=1;holeOK[idx]=1;
       }
       if(k%16===0){progress("Detectando laderas · "+k+"/"+ny+" filas…");await breathe();}
     }
+    // Comprobar el perfil transversal continuo desde la cota local del eje.
+    // El flood-fill por sí solo puede rodear una cresta y alcanzar una
+    // terraza plana detrás de ella. Rechazar esa terraza antes de conectarla.
+    if(pie){
+      progress("Verificando perfiles transversales y cortes del canal…");
+      for(let k=0;k<ny;k++){
+        abort(signal);
+        for(let i=0;i<nx;i++){
+          const v=k*nx+i;if(!eligible[v]&&!repair[v])continue;
+          const d=distances[v];if(d<=step*.95)continue;
+          const x=x0+(i+.5)*step,y=y0+(k+.5)*step, ax=rayX[v],ay=rayY[v];
+          const samples=Math.ceil(d/(step*.5));let blocked=false;
+          for(let a=1;a<=samples;a++){
+            const t=a/samples,px=ax+(x-ax)*t,py=ay+(y-ay)*t;
+            const ix=Math.floor((px-x0)/step),iy=Math.floor((py-y0)/step);
+            if(ix<0||ix>=nx||iy<0||iy>=ny){blocked=true;break;}
+            const q=iy*nx+ix;
+            const zz=z[(iy+pad)*stride+ix+pad];
+            // No cerrar el contacto por la celda mixta sobre el eje.
+            if(a*d/samples>step*.95){
+              if(!inside[q]||hard[q]||!Number.isFinite(zz)||zz-localHeight[v]>altura){blocked=true;break;}
+            }
+          }
+          if(blocked){eligible[v]=repair[v]=holeOK[v]=0;transverseRejected++;}
+        }
+        if(k%16===0)await breathe();
+      }
+    }
+    for(let i=0;i<N;i++)if(eligible[i]&&distances[i]<=step*.95){chosen[i]=1;queue[tail++]=i;seedCount++;}
     if(missing>0&&missing/(missing+validCount)>.01)throw Error("El modelo de elevación tiene zonas sin datos en el corredor. Reduce el tramo.");
     if(integrado&&coverCount&&coverMissing/coverCount>.15)throw Error("La cobertura satelital tiene más del 15% de celdas sin datos o nubes. Prueba Pie de monte sin cobertura.");
     if(!seedCount)throw Error("No hay celdas conectadas al canal con estos criterios. Revisa el lado, la cota máxima o el trazado.");
@@ -436,8 +471,8 @@
       const retained=new Uint8Array(N);let totalCore=0;
       for(let i=0;i<N;i++)if(core[i]&&!seen[i]){
         let qh=0,qt=1,contact=false;queue[0]=i;seen[i]=1;
-        while(qh<qt){const v=queue[qh++];if(distances[v]<=(radius+1.5)*step)contact=true;
-          neighbors(v,q=>{if(core[q]&&!seen[q]){seen[q]=1;queue[qt++]=q;}});
+        while(qh<qt){const v=queue[qh++];if(distances[v]<=(radius+1)*step)contact=true;
+          neighbors(v,q=>{if(core[q]&&!seen[q]&&Math.abs(centerZ[q]-centerZ[v])*100/step<=maxGrade){seen[q]=1;queue[qt++]=q;}});
         }
         if(contact)for(let k=0;k<qt;k++){retained[queue[k]]=1;totalCore++;}
       }
@@ -454,7 +489,7 @@
       for(let i=0;i<N;i++){
         // Mantener las celdas de contacto válidas del canal incluso si una
         // curva/entrada de quebrada no alcanza la anchura mínima del valle.
-        const canalContact=integrado&&old[i]&&distances[i]<=step*1.75;
+        const canalContact=integrado&&old[i]&&distances[i]<=step*.95;
         if(canalContact&&reach[i]<0)canalRestored++;
         chosen[i]=reach[i]>=0||canalContact?1:0;
         if(chosen[i]){tail++;if(repair[i])filled++;}else if(old[i])filtered++;
@@ -516,13 +551,33 @@
       // El recorte exterior puede aislar fragmentos. Conservar únicamente los
       // que aún están conectados al canal y no restituir barreras de agua.
       const connected=new Uint8Array(N);let qh=0,qt=0;
-      for(let i=0;i<N;i++)if(chosen[i]&&distances[i]<=step*1.45){connected[i]=1;queue[qt++]=i;}
-      while(qh<qt){const v=queue[qh++];neighbors(v,q=>{if(chosen[q]&&!connected[q]){connected[q]=1;queue[qt++]=q;}});}
+      for(let i=0;i<N;i++)if(chosen[i]&&distances[i]<=step*.95){connected[i]=1;queue[qt++]=i;}
+      while(qh<qt){const v=queue[qh++];neighbors(v,q=>{if(chosen[q]&&!connected[q]&&Math.abs(centerZ[q]-centerZ[v])*100/step<=maxGrade){connected[q]=1;queue[qt++]=q;}});}
       tail=0;filled=0;
       for(let i=0;i<N;i++){
         if(chosen[i]&&!connected[i]){chosen[i]=0;cropTrim++;}
         if(chosen[i]){if(restored[i])filled++;else tail++;}
       }
+    }
+    if(pie){
+      // Quitar dientes aislados de una celda, sin mover el eje ni rellenar
+      // terreno rechazado. La instantánea evita una erosión en cascada.
+      const before=chosen.slice();
+      for(let i=0;i<N;i++)if(before[i]&&distances[i]>step*1.5){
+        let contacts=0;neighbors(i,q=>{if(before[q])contacts++;});
+        if(contacts<2){chosen[i]=0;filtered++;}
+      }
+    }
+    // Volver a comprobar conexión después de cualquier suavizado/reparación.
+    const finalConnected=new Uint8Array(N);let fq=0,ft=0;
+    for(let i=0;i<N;i++)if(chosen[i]&&eligible[i]&&distances[i]<=step*.95){finalConnected[i]=1;queue[ft++]=i;}
+    while(fq<ft){const v=queue[fq++];neighbors(v,q=>{
+      if(chosen[q]&&!finalConnected[q]&&Math.abs(centerZ[q]-centerZ[v])*100/step<=maxGrade){finalConnected[q]=1;queue[ft++]=q;}
+    });}
+    tail=0;filled=0;
+    for(let i=0;i<N;i++){
+      if(chosen[i]&&!finalConnected[i]){chosen[i]=0;filtered++;}
+      if(chosen[i]){if(!eligible[i]||restored?.[i])filled++;else tail++;}
     }
     for(let i=0;i<N;i++)if(chosen[i]){
       maxReach=Math.max(maxReach,distances[i]);
@@ -562,13 +617,29 @@
       const read=new j.io.GeoJSONReader(),write=new j.io.GeoJSONWriter();
       clipped=G.multi(write.write(read.read(geom(raw)).buffer(0).intersection(read.read(geom(mp)))));
     }
+    // La vectorización puede dejar pequeños fragmentos al cortar una celda
+    // contra una curva. Conservar solo polígonos con contacto con el eje
+    // dentro de la tolerancia de media diagonal de la malla.
+    const reader=new j.io.GeoJSONReader(),axisGeometry=reader.read({type:"MultiLineString",coordinates:axis});
+    const closeToAxis=axisGeometry.buffer(step*.75);
+    clipped=clipped.filter(p=>G.area([p])>.01&&closeToAxis.intersects(reader.read({type:"Polygon",coordinates:p})));
+    // Los recortes con una superficie inferior a cuatro celdas no son
+    // distinguibles con fiabilidad como sectores de planicie del DEM.
+    // No eliminar el resultado completo cuando todo el tramo es pequeño.
+    let fragmentsRemoved=0;
+    if(pie&&clipped.some(p=>G.area([p])>=4*step*step)){
+      const before=clipped.length;
+      clipped=clipped.filter(p=>G.area([p])>=4*step*step-1e-5);
+      fragmentsRemoved=before-clipped.length;
+    }
+    if(clipped.length&&!reader.read(geom(clipped)).isValid())throw Error("El contorno automático no es válido; reduce el tramo o el alcance.");
     const m2=G.area(clipped);
     if(!Number.isFinite(m2)||m2<.01)throw Error("El relieve no produjo una superficie medible del lado elegido.");
     if(m2>corridor.m2+Math.max(.1,corridor.m2*1e-7))throw Error("El límite automático excede el corredor de búsqueda.");
     return {...corridor,geometry:geom(map(clipped,unproject)),limite:corridor.geometry,m2,modo:"relieve",ancho:null,
       ...(integrado?{referenciasRiego:{type:"FeatureCollection",features:reference.rivers.map(r=>({type:"Feature",properties:{name:r.name},geometry:{type:"LineString",coordinates:r.coordinates}}))}}:{}),
       areaOriginal:corridor.m2,otherArea:Math.max(0,corridor.m2-m2),relieve:{version:VERSION,fuente:sampler.source||SOURCE,atribucion:sampler.credit||null,respaldo:Boolean(sampler.respaldo),paso_m:step,distancia_max_m:distancia,pendiente_max_pct:pendiente,cota_max_sobre_canal_m:altura,continuidad,detalle,teselas:sampler.count??null,celdas:tail+filled,sin_datos:missing,
-        ancho_valle_m:pie?anchoValle:null,celdas_pie_monte:macroRejected,celdas_quebradas:ravines,celdas_filtro_anchura:filtered,ajuste_contorno_m2:simplification,celdas_ladera:steep,celdas_cota:high,celdas_lado_opuesto:wrongSide,celdas_reparadas:filled,celdas_borde:edgeCells,alcance_observado_m:maxReach,alcanza_limite:nearLimit>0,partes:clipped.length,
+        ancho_valle_m:pie?anchoValle:null,celdas_pie_monte:macroRejected,celdas_perfil_transversal:transverseRejected,celdas_extremos:endRejected,fragmentos_submalla_excluidos:fragmentsRemoved,celdas_quebradas:ravines,celdas_filtro_anchura:filtered,ajuste_contorno_m2:simplification,celdas_ladera:steep,celdas_cota:high,celdas_lado_opuesto:wrongSide,celdas_reparadas:filled,celdas_borde:edgeCells,alcance_observado_m:maxReach,alcanza_limite:nearLimit>0,partes:clipped.length,
         ...(integrado?{hidrografia_fuente:reference.hydroSource,cobertura_fuente:reference.coverSource,cobertura_malla_m:reference.pixelM,
           rios:[...riverNames],margen_rio_m:margenRio,margen_cultivo_m:margenCultivo,usar_cultivos:usarCultivos,
           celdas_rio:rioCells,celdas_agua:aguaCells,celdas_cultivo:cropCells,celdas_recorte_cultivo:cropTrim,
@@ -576,3 +647,4 @@
   }
   root.SuelosRelieve={generar,createSampler,createCopernicusSampler,pixels,source:SOURCE};
 })(window);
+
