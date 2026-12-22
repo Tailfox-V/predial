@@ -1,0 +1,46 @@
+const assert=require('node:assert/strict'), fs=require('fs'), vm=require('vm'), path=require('path');
+// Pruebas reproducibles sin red ni cartografía real: usar las bibliotecas UMD
+// de las mismas versiones que web/index.html, guardadas en PREDIAL_TEST_LIBS:
+// jsts.js, proj4.js y polygon-clipping.js.
+// PREDIAL_TEST_LIBS=/ruta/a/libs node tests/relieve-regresion.cjs
+const root=path.resolve(__dirname,'..'),folder=process.env.PREDIAL_TEST_LIBS;
+if(!folder)throw Error('Define PREDIAL_TEST_LIBS con las 3 bibliotecas UMD del visor.');
+global.window=global;global.jsts=require(folder+'/jsts.js');global.proj4=require(folder+'/proj4.js');global.polygonClipping=require(folder+'/polygon-clipping.js');
+for(const f of ['suelos-geometria','suelos-canal','suelos-relieve'])vm.runInThisContext(fs.readFileSync(root+'/web/'+f+'.js','utf8'),{filename:f});
+const v2=SuelosRelieve;
+const crs='+proj=utm +zone=19 +south +datum=WGS84 +units=m +no_defs', origin=[318000,6839250];
+const ll=(x,y)=>proj4(crs,'EPSG:4326',[origin[0]+x,origin[1]+y]);
+const xy=(lon,lat)=>{const a=proj4('EPSG:4326',crs,[lon,lat]);return [a[0]-origin[0],a[1]-origin[1]]};
+const line=(pts)=>({type:'LineString',coordinates:pts.map(p=>ll(...p))});
+const canal=line([[0,0],[1000,0]]);
+const factory=f=>async()=>({elevation:(lon,lat)=>f(...xy(lon,lat)),count:0});
+async function run(name,f,settings={},g=canal){
+ const opts={distancia:1000,...settings};
+ const r=await v2.generar(g,opts,{samplerFactory:factory(f)});
+ // area balance and exact corridor subset after roundtrip
+ const result=SuelosGeometria.analizar(r.geometry,[],{zone:r.zone});
+ assert(Math.abs(result.total-r.m2)<.1,name+' reprojected area');
+ const mp=SuelosGeometria.multi(r.geometry).map(p=>p.map(a=>a.map(c=>xy(...c))));
+ assert(new jsts.io.GeoJSONReader().read(r.geometry).isValid(),name+' valid polygon');
+ console.log(name,JSON.stringify({ha:r.m2/1e4,grid:r.relieve.paso_m,parts:r.relieve.partes,limit:r.relieve.alcanza_limite,wrongSide:r.relieve.celdas_lado_opuesto,filled:r.relieve.celdas_reparadas,range:r.relieve.alcance_observado_m}));
+ return {r,mp};
+}
+(async()=>{
+ const hill=(x,y)=>100+Math.max(0,y-300)*.5+Math.max(0,-y-600)*.5;
+ let a=await run('mountains left',hill);assert(a.r.m2>275000&&a.r.m2<325000);assert(!a.r.relieve.alcanza_limite);
+ let b=await run('mountains right',hill,{lado:'right'});assert(b.r.m2>575000&&b.r.m2<625000);
+ let rev=await run('reverse',hill,{lado:'right',invertir:true});assert(Math.abs(rev.r.m2-a.r.m2)<.1);
+ let flat=await run('flat',()=>100);assert(Math.abs(flat.r.m2-1e6)<500);assert(flat.r.relieve.alcanza_limite);
+ let ridge=await run('narrow ridge',(_,y)=>100+Math.max(0,25-Math.abs(y-320))*.8);assert(ridge.r.m2>250000&&ridge.r.m2<350000);
+ let mesa=await run('high flat plateau',(_,y)=>100+Math.min(30,Math.max(0,y-200)*.5));assert(mesa.r.m2<240000);
+ let bend=await run('curved line flat',()=>100,{},line([[0,0],[200,100],[400,40],[650,100],[1000,0]]));
+ let hairpin=await run('hairpin',()=>100,{distancia:500},line([[0,0],[1000,0],[1000,200],[0,200]]));assert(hairpin.r.m2<220000);assert(hairpin.r.relieve.celdas_lado_opuesto>0);
+ let multi={type:'MultiLineString',coordinates:[line([[0,0],[500,0]]).coordinates,line([[700,0],[1000,0]]).coordinates]};
+ let m=await run('multipart gap',()=>100,{distancia:500},multi);assert(Math.abs(m.r.m2-400000)<10000);assert(m.r.relieve.partes>=2);
+ let sparse=await run('longitudinal grade', (x,y)=>100+x*.02+Math.max(0,y-400)*.7);
+ let dense=await run('densified grade', (x,y)=>100+x*.02+Math.max(0,y-400)*.7,{},line(Array.from({length:51},(_,i)=>[i*20,0])));assert(Math.abs(sparse.r.m2-dense.r.m2)<150);
+ let strict=await run('strict',hill,{continuidad:'estricto'});assert(strict.r.relieve.celdas_reparadas===0);
+ await assert.rejects(v2.generar(canal,{}, {samplerFactory:factory(()=>NaN)}),/sin datos/);
+ let aborted=new AbortController();aborted.abort();await assert.rejects(v2.generar(canal,{}, {signal:aborted.signal,samplerFactory:factory(()=>100)}),{name:'AbortError'});
+ console.log('REGRESSION OK');
+})().catch(e=>{console.error(e);process.exitCode=1});

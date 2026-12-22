@@ -162,9 +162,14 @@
           <input id="corteRelievePendiente" type="number" min="2" max="80" step="1" value="15">
           <label for="corteRelieveAltura">Altura máxima sobre el canal (m)</label>
           <input id="corteRelieveAltura" type="number" min="0" max="200" step="1" value="15">
+          <label for="corteRelieveContinuidad">Criterio de delimitación</label>
+          <select id="corteRelieveContinuidad"><option value="normal">Valle continuo · corregir huecos pequeños</option><option value="estricto">Estricto · conservar barreras y huecos</option></select>
+          <label for="corteRelieveDetalle">Detalle de la malla</label>
+          <select id="corteRelieveDetalle"><option value="auto">Fina automática (desde 20 m)</option><option value="30">Estándar (desde 30 m)</option></select>
+          <label class="corte-check"><input type="checkbox" id="corteRelieveMostrarAlcance"> Mostrar corredor máximo de búsqueda</label>
           <button type="button" id="corteGenerarRelieve">Delimitar automáticamente por relieve</button>
           <button type="button" id="corteGuardarRelieve" disabled>Guardar límite estimado en UTM</button>
-          <p class="corte-nota">Detecta el terreno conectado al canal y evita laderas según la pendiente y la cota. El alcance limita la búsqueda, no impone un ancho fijo. Modelo Mapzen/SRTM de resolución aproximada de 30 m; borde inmediato del canal tolera una celda de talud. Resultado estimado, verifica en terreno.</p>
+          <p class="corte-nota">Detecta terrenos conectados por pendiente, cota y desnivel entre celdas. Valle continuo suaviza la cota del canal y solo repara huecos pequeños encerrados, con tolerancia de pendiente; Estricto no los rellena. Malla de cálculo desde 20 m (datos SRTM ~30 m); el alcance es un límite de búsqueda, no un ancho fijo. Verifica el área en terreno.</p>
         </div>
         <label for="corteLado">Lado desde inicio hacia fin del canal</label>
         <select id="corteLado"><option value="left">Izquierda del trazado</option><option value="right">Derecha del trazado</option></select>
@@ -286,8 +291,8 @@
 <script src="suelos-geometria.js?v=3"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsts@2.10.0/dist/jsts.min.js"></script>
 <script src="suelos-canal.js?v=2"></script>
-<script src="suelos-relieve.js?v=1"></script>
-<script src="suelos-corte.js?v=5"></script>
+<script src="suelos-relieve.js?v=2"></script>
+<script src="suelos-corte.js?v=6"></script>
 </body>
 </html>
 
